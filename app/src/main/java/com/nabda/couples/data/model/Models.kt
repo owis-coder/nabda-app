@@ -61,6 +61,7 @@ data class PartnerStatus(
     val userId: String = "",
     val displayName: String = "",
     val nickname: String = "",
+    val avatarEmoji: String = "😊",
     val moodId: String = MoodOption.LOVE.id,
     val moodEmoji: String = MoodOption.LOVE.emoji,
     val batteryLevel: Int = 0,
@@ -119,6 +120,7 @@ data class SharedNote(
     val id: String = UUID.randomUUID().toString(),
     val authorId: String = "",
     val authorName: String = "",
+    val title: String = "",
     val content: String = "",
     val categoryKey: String = "msg", // msg | memory | date | gentle
     val isPinned: Boolean = false,

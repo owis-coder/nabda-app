@@ -147,23 +147,30 @@ class NabdaRepository(private val context: Context) {
         }
     }
 
-    fun completeOnboarding(firstName: String, nickname: String, lang: AppLanguage) {
+    fun saveOnboardingIdentity(firstName: String, nickname: String, avatarEmoji: String, lang: AppLanguage) {
         val cleanName = firstName.trim()
         val cleanNick = nickname.trim()
         val now = System.currentTimeMillis()
         commit { s ->
             s.copy(
-                profile = s.profile.copy(
-                    isOnboarded = true,
-                    languageCode = lang.code
-                ),
+                profile = s.profile.copy(languageCode = lang.code),
                 myStatus = s.myStatus.copy(
                     displayName = cleanName,
                     nickname = cleanNick,
+                    avatarEmoji = avatarEmoji,
                     lastSeenAt = now
                 )
             )
         }
+    }
+
+    fun markOnboardingComplete() {
+        commit { s -> s.copy(profile = s.profile.copy(isOnboarded = true)) }
+    }
+
+    fun completeOnboarding(firstName: String, nickname: String, lang: AppLanguage) {
+        saveOnboardingIdentity(firstName, nickname, _state.value.myStatus.avatarEmoji, lang)
+        markOnboardingComplete()
     }
 
     fun updateProfile(firstName: String, nickname: String) {
@@ -377,7 +384,13 @@ class NabdaRepository(private val context: Context) {
         }
     }
 
-    fun addNote(content: String, categoryKey: String = "msg", onError: ((String) -> Unit)? = null) {
+    fun addNote(
+        content: String,
+        categoryKey: String = "msg",
+        title: String = "",
+        isPinned: Boolean = false,
+        onError: ((String) -> Unit)? = null
+    ) {
         val trimmed = content.trim()
         if (trimmed.isEmpty()) return
         val current = _state.value
@@ -386,13 +399,14 @@ class NabdaRepository(private val context: Context) {
         val note = SharedNote(
             authorId = uid,
             authorName = author,
+            title = title.trim(),
             content = trimmed,
             categoryKey = categoryKey,
-            isPinned = false,
+            isPinned = isPinned,
             timestamp = System.currentTimeMillis()
         )
         commit { s ->
-            s.copy(notes = listOf(note) + s.notes)
+            s.copy(notes = (listOf(note) + s.notes).sortedByDescending { it.isPinned })
         }
         if (current.profile.isPairedWithCloud && firebaseSync.isAvailable) {
             firebaseSync.pushNote(current.profile.coupleId, note) { err ->

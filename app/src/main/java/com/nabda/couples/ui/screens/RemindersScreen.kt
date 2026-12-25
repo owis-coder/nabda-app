@@ -30,12 +30,11 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -64,25 +63,32 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nabda.couples.data.i18n.LocalAppStrings
+import com.nabda.couples.data.model.AppLanguage
 import com.nabda.couples.data.model.AppState
 import com.nabda.couples.data.model.PingType
 import com.nabda.couples.data.model.ReminderItem
 import com.nabda.couples.data.model.ReminderTarget
 import com.nabda.couples.data.model.RepeatType
 import com.nabda.couples.ui.components.NabdaCard
+import com.nabda.couples.ui.components.NabdaTopBar
 import com.nabda.couples.ui.components.SectionHeader
-import com.nabda.couples.ui.theme.CyanInfo
-import com.nabda.couples.ui.theme.MintSuccess
-import com.nabda.couples.ui.theme.PlumBackground
-import com.nabda.couples.ui.theme.PlumBorder
-import com.nabda.couples.ui.theme.PlumCard
-import com.nabda.couples.ui.theme.PlumSurface
+import com.nabda.couples.ui.components.SoftChip
+import com.nabda.couples.ui.theme.BlushBackground
+import com.nabda.couples.ui.theme.BlushTint
+import com.nabda.couples.ui.theme.InfoBlue
+import com.nabda.couples.ui.theme.InfoBlueSoft
+import com.nabda.couples.ui.theme.InkPrimary
+import com.nabda.couples.ui.theme.InkSecondary
+import com.nabda.couples.ui.theme.LavenderTag
+import com.nabda.couples.ui.theme.LavenderTagSoft
+import com.nabda.couples.ui.theme.PureCard
+import com.nabda.couples.ui.theme.RoseBorder
 import com.nabda.couples.ui.theme.RosePrimary
-import com.nabda.couples.ui.theme.TextSecondary
-import com.nabda.couples.ui.theme.VioletAccent
+import com.nabda.couples.ui.theme.RosePrimaryDark
 import com.nabda.couples.util.TimeUtils
 import java.util.Calendar
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RemindersScreen(
     state: AppState,
@@ -95,94 +101,109 @@ fun RemindersScreen(
     var showCreateDialog by remember { mutableStateOf(false) }
 
     Scaffold(
-        containerColor = PlumBackground,
+        containerColor = BlushBackground,
+        topBar = {
+            NabdaTopBar(
+                trailing = {
+                    SoftChip(
+                        text = s.testBtn,
+                        icon = Icons.Rounded.NotificationsActive,
+                        bgColor = BlushTint,
+                        contentColor = RosePrimaryDark,
+                        onClick = onTestNotification
+                    )
+                }
+            )
+        },
         floatingActionButton = {
-            FloatingActionButton(
+            ExtendedFloatingActionButton(
                 onClick = { showCreateDialog = true },
                 containerColor = RosePrimary,
                 contentColor = Color.White,
-                shape = CircleShape
-            ) {
-                Icon(Icons.Rounded.Add, contentDescription = s.createReminderTitle)
-            }
+                shape = RoundedCornerShape(99.dp),
+                icon = { Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White) },
+                text = { Text(s.createReminderTitle, color = Color.White, fontWeight = FontWeight.Bold) }
+            )
         }
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 92.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 92.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                SectionHeader(
-                    title = s.remindersTitle,
-                    subtitle = s.remindersSubtitle,
-                    trailing = {
-                        OutlinedButton(
-                            onClick = onTestNotification,
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-                        ) {
-                            Icon(
-                                Icons.Rounded.NotificationsActive,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                                tint = RosePrimary
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(s.testBtn, fontSize = 12.sp)
-                        }
-                    }
-                )
+                SectionHeader(title = s.remindersTitle, subtitle = s.remindersSubtitle)
             }
 
-            // Quick template cards
+            // Quick templates FlowRow (matching Image 4 of 7)
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    QuickTemplateCard(
-                        title = s.quickEveryHour,
-                        subtitle = s.quickWaterSub,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        val cal = Calendar.getInstance()
-                        onAddReminder(
-                            ReminderItem(
-                                title = s.pingLabel(PingType.DRINK_WATER),
-                                message = s.pingBody(PingType.DRINK_WATER),
-                                createdBy = state.myStatus.userId,
-                                target = ReminderTarget.BOTH,
-                                repeatType = RepeatType.INTERVAL,
-                                intervalMinutes = 60,
-                                hour = cal.get(Calendar.HOUR_OF_DAY),
-                                minute = cal.get(Calendar.MINUTE),
-                                isEnabled = true
+                    val cal = Calendar.getInstance()
+                    SoftChip(
+                        text = "${s.quickWaterSub} (${s.quickEveryHour})",
+                        bgColor = BlushTint,
+                        contentColor = RosePrimaryDark,
+                        onClick = {
+                            onAddReminder(
+                                ReminderItem(
+                                    title = s.pingLabel(PingType.DRINK_WATER),
+                                    message = s.pingBody(PingType.DRINK_WATER),
+                                    createdBy = state.myStatus.userId,
+                                    target = ReminderTarget.BOTH,
+                                    repeatType = RepeatType.INTERVAL,
+                                    intervalMinutes = 60,
+                                    hour = cal.get(Calendar.HOUR_OF_DAY),
+                                    minute = cal.get(Calendar.MINUTE),
+                                    isEnabled = true
+                                )
                             )
-                        )
-                    }
-                    QuickTemplateCard(
-                        title = s.quickEvery3h,
-                        subtitle = s.quickCheckinSub,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        val cal = Calendar.getInstance()
-                        onAddReminder(
-                            ReminderItem(
-                                title = s.pingLabel(PingType.MISS_YOU),
-                                message = s.pingBody(PingType.MISS_YOU),
-                                createdBy = state.myStatus.userId,
-                                target = ReminderTarget.ME,
-                                repeatType = RepeatType.INTERVAL,
-                                intervalMinutes = 180,
-                                hour = cal.get(Calendar.HOUR_OF_DAY),
-                                minute = cal.get(Calendar.MINUTE),
-                                isEnabled = true
+                        }
+                    )
+                    SoftChip(
+                        text = "${s.quickCheckinSub} (${s.quickEvery3h})",
+                        bgColor = LavenderTagSoft,
+                        contentColor = LavenderTag,
+                        onClick = {
+                            onAddReminder(
+                                ReminderItem(
+                                    title = s.pingLabel(PingType.MISS_YOU),
+                                    message = s.pingBody(PingType.MISS_YOU),
+                                    createdBy = state.myStatus.userId,
+                                    target = ReminderTarget.ME,
+                                    repeatType = RepeatType.INTERVAL,
+                                    intervalMinutes = 180,
+                                    hour = cal.get(Calendar.HOUR_OF_DAY),
+                                    minute = cal.get(Calendar.MINUTE),
+                                    isEnabled = true
+                                )
                             )
-                        )
-                    }
+                        }
+                    )
+                    SoftChip(
+                        text = s.pingLabel(PingType.GOOD_NIGHT),
+                        bgColor = InfoBlueSoft,
+                        contentColor = InfoBlue,
+                        onClick = {
+                            onAddReminder(
+                                ReminderItem(
+                                    title = s.pingLabel(PingType.GOOD_NIGHT),
+                                    message = s.pingBody(PingType.GOOD_NIGHT),
+                                    createdBy = state.myStatus.userId,
+                                    target = ReminderTarget.BOTH,
+                                    repeatType = RepeatType.DAILY,
+                                    intervalMinutes = 1440,
+                                    hour = 23,
+                                    minute = 0,
+                                    isEnabled = true
+                                )
+                            )
+                        }
+                    )
                 }
             }
 
@@ -197,17 +218,12 @@ fun RemindersScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(56.dp)
+                                    .size(54.dp)
                                     .clip(CircleShape)
-                                    .background(VioletAccent.copy(alpha = 0.16f)),
+                                    .background(BlushTint),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Alarm,
-                                    contentDescription = null,
-                                    tint = VioletAccent,
-                                    modifier = Modifier.size(30.dp)
-                                )
+                                Icon(Icons.Rounded.Alarm, contentDescription = null, tint = RosePrimary, modifier = Modifier.size(28.dp))
                             }
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(s.emptyRemindersTitle, style = MaterialTheme.typography.titleMedium)
@@ -241,38 +257,6 @@ fun RemindersScreen(
 }
 
 @Composable
-private fun QuickTemplateCard(
-    title: String,
-    subtitle: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = modifier.clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        color = PlumCard,
-        border = BorderStroke(1.dp, RosePrimary.copy(alpha = 0.4f))
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Repeat,
-                contentDescription = null,
-                tint = RosePrimary,
-                modifier = Modifier.size(20.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Column {
-                Text(text = title, style = MaterialTheme.typography.titleMedium, fontSize = 13.sp)
-                Text(text = subtitle, style = MaterialTheme.typography.labelMedium)
-            }
-        }
-    }
-}
-
-@Composable
 private fun ReminderRowCard(
     reminder: ReminderItem,
     onToggle: (Boolean) -> Unit,
@@ -289,84 +273,52 @@ private fun ReminderRowCard(
             "$timeStr • ($daysLabel)"
         }
     }
+    val (chipBg, chipFg) = when (reminder.target) {
+        ReminderTarget.BOTH -> BlushTint to RosePrimaryDark
+        ReminderTarget.PARTNER -> LavenderTagSoft to LavenderTag
+        ReminderTarget.ME -> InfoBlueSoft to InfoBlue
+    }
 
     NabdaCard {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            if (reminder.isEnabled) RosePrimary.copy(alpha = 0.18f)
-                            else PlumBorder.copy(alpha = 0.4f)
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Alarm,
-                        contentDescription = null,
-                        tint = if (reminder.isEnabled) RosePrimary else TextSecondary
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(text = reminder.title, style = MaterialTheme.typography.titleMedium)
-                    if (reminder.message.isNotBlank()) {
-                        Text(
-                            text = reminder.message,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 2
-                        )
-                    }
-                }
-                Switch(
-                    checked = reminder.isEnabled,
-                    onCheckedChange = onToggle,
-                    colors = SwitchDefaults.colors(checkedTrackColor = RosePrimary)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = reminder.title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                 )
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = scheduleText,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = CyanInfo
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(text = scheduleText, style = MaterialTheme.typography.bodyMedium)
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SoftChip(
+                        text = s.targetLabel(reminder.target),
+                        bgColor = chipBg,
+                        contentColor = chipFg
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "${s.recipientLabel}: ${s.targetLabel(reminder.target)}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = VioletAccent
+                    Spacer(modifier = Modifier.width(6.dp))
+                    IconButton(onClick = onDelete, modifier = Modifier.size(30.dp)) {
+                        Icon(
+                            Icons.Rounded.DeleteOutline,
+                            contentDescription = s.deleteDesc,
+                            tint = InkSecondary,
+                            modifier = Modifier.size(18.dp)
                         )
-                        if (reminder.isEnabled) {
-                            Text(
-                                text = " • ${TimeUtils.formatCountdown(reminder.nextTriggerAt, s.lang)}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MintSuccess,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
                     }
                 }
-                IconButton(onClick = onDelete, modifier = Modifier.size(40.dp)) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = s.deleteDesc,
-                        tint = TextSecondary
-                    )
-                }
             }
+            Switch(
+                checked = reminder.isEnabled,
+                onCheckedChange = onToggle,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = RosePrimary
+                )
+            )
         }
     }
 }
@@ -392,29 +344,16 @@ private fun CreateReminderDialog(
     var intervalUnitIsHours by remember { mutableStateOf(true) }
     val selectedDays = remember { mutableStateListOf(1, 2, 3, 4, 5, 6, 7) }
 
-    fun openTimePicker() {
-        TimePickerDialog(
-            context,
-            { _, hour, minute ->
-                selectedHour = hour
-                selectedMinute = minute
-            },
-            selectedHour,
-            selectedMinute,
-            false
-        ).show()
-    }
-
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = PlumSurface,
+        containerColor = PureCard,
         title = { Text(s.createReminderTitle, style = MaterialTheme.typography.titleLarge) },
         text = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 OutlinedTextField(
                     value = title,
@@ -422,60 +361,70 @@ private fun CreateReminderDialog(
                     label = { Text(s.reminderTitleField) },
                     placeholder = { Text(s.reminderTitleHint) },
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
-
                 OutlinedTextField(
                     value = message,
                     onValueChange = { message = it },
                     label = { Text(s.reminderMsgField) },
                     placeholder = { Text(s.reminderMsgHint) },
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Text(s.repeatTypeLabel, style = MaterialTheme.typography.titleMedium, fontSize = 14.sp)
+                Text(s.sendToLabel, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ReminderTarget.entries.forEach { t ->
+                        SoftChip(
+                            text = s.targetLabel(t),
+                            selected = target == t,
+                            onClick = { target = t },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                Text(s.repeatTypeLabel, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     RepeatType.entries.forEach { type ->
-                        val active = repeatType == type
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (active) RosePrimary.copy(alpha = 0.25f) else PlumCard,
-                            border = BorderStroke(1.dp, if (active) RosePrimary else PlumBorder),
-                            modifier = Modifier.clickable { repeatType = type }
-                        ) {
-                            Text(
-                                text = s.repeatLabel(type),
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (active) Color.White else TextSecondary
-                            )
-                        }
+                        SoftChip(
+                            text = s.repeatLabel(type),
+                            selected = repeatType == type,
+                            onClick = { repeatType = type }
+                        )
                     }
                 }
 
                 OutlinedButton(
-                    onClick = { openTimePicker() },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp),
-                    shape = RoundedCornerShape(12.dp)
+                    onClick = {
+                        TimePickerDialog(
+                            context,
+                            { _, hour, minute ->
+                                selectedHour = hour
+                                selectedMinute = minute
+                            },
+                            selectedHour,
+                            selectedMinute,
+                            false
+                        ).show()
+                    },
+                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, RoseBorder)
                 ) {
-                    Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(Icons.Rounded.Schedule, contentDescription = null, tint = RosePrimary, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (repeatType == RepeatType.INTERVAL) {
-                            "${s.startingAt}: ${TimeUtils.formatHourMinute(selectedHour, selectedMinute, s.lang)}"
-                        } else {
-                            "${s.reminderTimeLabel}: ${TimeUtils.formatHourMinute(selectedHour, selectedMinute, s.lang)}"
-                        }
+                        "${s.startingAt}: ${TimeUtils.formatHourMinute(selectedHour, selectedMinute, s.lang)}",
+                        color = InkPrimary
                     )
                 }
 
                 if (repeatType == RepeatType.INTERVAL) {
-                    Text(s.repeatEveryLabel, style = MaterialTheme.typography.titleMedium, fontSize = 14.sp)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -485,119 +434,34 @@ private fun CreateReminderDialog(
                             onValueChange = { if (it.length <= 3) intervalValueText = it.filter(Char::isDigit) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
-                            modifier = Modifier.weight(1f),
-                            label = { Text(s.countLabel) }
+                            label = { Text(s.countLabel) },
+                            modifier = Modifier.weight(1f)
                         )
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (intervalUnitIsHours) RosePrimary.copy(alpha = 0.25f) else PlumCard,
-                            border = BorderStroke(1.dp, if (intervalUnitIsHours) RosePrimary else PlumBorder),
-                            modifier = Modifier.clickable { intervalUnitIsHours = true }
-                        ) {
-                            Text(
-                                text = s.hourUnit,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                color = if (intervalUnitIsHours) Color.White else TextSecondary
-                            )
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (!intervalUnitIsHours) RosePrimary.copy(alpha = 0.25f) else PlumCard,
-                            border = BorderStroke(1.dp, if (!intervalUnitIsHours) RosePrimary else PlumBorder),
-                            modifier = Modifier.clickable { intervalUnitIsHours = false }
-                        ) {
-                            Text(
-                                text = s.minuteUnit,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                color = if (!intervalUnitIsHours) Color.White else TextSecondary
-                            )
-                        }
-                    }
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        listOf(
-                            "15 ${s.minuteUnit}" to (15 to false),
-                            "30 ${s.minuteUnit}" to (30 to false),
-                            "1 ${s.hourUnit}" to (1 to true),
-                            "2 ${s.hourUnit}" to (2 to true),
-                            "4 ${s.hourUnit}" to (4 to true)
-                        ).forEach { (label, pair) ->
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = PlumCard,
-                                border = BorderStroke(1.dp, PlumBorder),
-                                modifier = Modifier.clickable {
-                                    intervalValueText = pair.first.toString()
-                                    intervalUnitIsHours = pair.second
-                                }
-                            ) {
-                                Text(
-                                    text = label,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    style = MaterialTheme.typography.labelMedium
-                                )
-                            }
-                        }
+                        SoftChip(
+                            text = s.hourUnit,
+                            selected = intervalUnitIsHours,
+                            onClick = { intervalUnitIsHours = true }
+                        )
+                        SoftChip(
+                            text = s.minuteUnit,
+                            selected = !intervalUnitIsHours,
+                            onClick = { intervalUnitIsHours = false }
+                        )
                     }
                 }
 
                 if (repeatType == RepeatType.CUSTOM_DAYS) {
-                    Text(s.pickDaysLabel, style = MaterialTheme.typography.titleMedium, fontSize = 14.sp)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         (1..7).forEach { day ->
                             val active = selectedDays.contains(day)
-                            Surface(
-                                shape = CircleShape,
-                                color = if (active) RosePrimary else PlumCard,
-                                border = BorderStroke(1.dp, if (active) RosePrimary else PlumBorder),
-                                modifier = Modifier.clickable {
+                            SoftChip(
+                                text = s.dayShort(day),
+                                selected = active,
+                                onClick = {
                                     if (active && selectedDays.size > 1) selectedDays.remove(day)
                                     else if (!active) selectedDays.add(day)
                                 }
-                            ) {
-                                Text(
-                                    text = s.dayShort(day),
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (active) Color.White else TextSecondary
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Text(s.sendToLabel, style = MaterialTheme.typography.titleMedium, fontSize = 14.sp)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    ReminderTarget.entries.forEach { t ->
-                        val active = target == t
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable { target = t },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (active) VioletAccent.copy(alpha = 0.25f) else PlumCard,
-                            border = BorderStroke(1.dp, if (active) VioletAccent else PlumBorder)
-                        ) {
-                            Box(
-                                modifier = Modifier.padding(vertical = 10.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = s.targetLabel(t),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (active) Color.White else TextSecondary,
-                                    maxLines = 1
-                                )
-                            }
+                            )
                         }
                     }
                 }
@@ -623,14 +487,15 @@ private fun CreateReminderDialog(
                         )
                     )
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = RosePrimary)
+                colors = ButtonDefaults.buttonColors(containerColor = RosePrimary),
+                shape = RoundedCornerShape(12.dp)
             ) {
-                Text(s.saveScheduleBtn)
+                Text(s.saveScheduleBtn, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(s.cancelBtn)
+                Text(s.cancelBtn, color = InkSecondary)
             }
         }
     )

@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Nabda" parent="android:Theme.Material.NoActionBar">
-        <item name="android:statusBarColor">#1A0F1F</item>
-        <item name="android:navigationBarColor">#1A0F1F</item>
-        <item name="android:windowBackground">#120A16</item>
+    <style name="Theme.Nabda" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">#FDF5F7</item>
+        <item name="android:navigationBarColor">#FFFFFF</item>
+        <item name="android:windowBackground">#FDF5F7</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
     </style>
 </resources>

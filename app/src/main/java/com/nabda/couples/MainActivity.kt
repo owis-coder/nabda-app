@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -96,7 +97,16 @@ sealed class NabdaTab(val route: String, val icon: ImageVector) {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            ),
+            navigationBarStyle = SystemBarStyle.light(
+                android.graphics.Color.WHITE,
+                android.graphics.Color.WHITE
+            )
+        )
         setContent {
             NabdaTheme {
                 NabdaApp()
@@ -284,8 +294,11 @@ fun NabdaApp(vm: NabdaViewModel = viewModel()) {
         if (!state.profile.isOnboarded) {
             OnboardingScreen(
                 selectedLanguage = currentLang,
+                pairCode = state.profile.pairCode,
                 onSelectLanguage = vm::setLanguage,
-                onComplete = vm::completeOnboarding
+                onSaveIdentity = vm::saveOnboardingIdentity,
+                onPairAndFinish = vm::pairAndFinishOnboarding,
+                onCopiedToast = { code -> vm.showToast(strings.toastNewCode(code)) }
             )
             return@CompositionLocalProvider
         }
@@ -395,8 +408,25 @@ fun NabdaApp(vm: NabdaViewModel = viewModel()) {
                             onUpdateProfile = vm::updateProfile,
                             onUpdateStartDate = vm::updateRelationshipStartDate,
                             onUpdateSettings = vm::updateSettings,
+                            onToggleLocationSharing = vm::setLocationSharing,
                             onRegeneratePairCode = vm::regeneratePairCode,
                             onPairWithCloud = vm::pairWithCloud,
+                            onCheckForUpdates = {
+                                updateScope.launch {
+                                    val info = InAppUpdater.checkForUpdate()
+                                    if (info != null) {
+                                        availableUpdate = info
+                                    } else {
+                                        vm.showToast(
+                                            when (currentLang) {
+                                                AppLanguage.EN -> "You're on the latest version!"
+                                                AppLanguage.ID -> "Sudah versi terbaru!"
+                                                else -> "أنت على أحدث إصدار!"
+                                            }
+                                        )
+                                    }
+                                }
+                            },
                             onTestNotification = vm::testReminderNotification,
                             onResetAllData = vm::resetAllData
                         )

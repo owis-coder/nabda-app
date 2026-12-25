@@ -130,8 +130,14 @@ class FirebaseSyncManager(private val context: Context) {
                 .set(mapOf("coupleId" to coupleId), SetOptions.merge()).await()
             Result.success(coupleId)
         } catch (e: Exception) {
-            Log.e(TAG, "joinCoupleByCode failed: ${e.message}", e)
-            Result.failure(IllegalStateException("تعذر الانضمام للغرفة: ${e.message}"))
+            val msg = e.message ?: ""
+            Log.e(TAG, "joinCoupleByCode failed: $msg", e)
+            val friendly = if (msg.contains("PERMISSION_DENIED", ignoreCase = true)) {
+                "الكود غير متاح أو الغرفة ممتلئة بالفعل (شخصان). أنشئ كوداً جديداً أو تأكد من الكود."
+            } else {
+                "تعذر الانضمام للغرفة: $msg"
+            }
+            Result.failure(IllegalStateException(friendly))
         }
     }
 
@@ -243,12 +249,19 @@ class FirebaseSyncManager(private val context: Context) {
                     return@addSnapshotListener
                 }
                 val notes = snapshot.documents.mapNotNull { doc ->
-                    val content = doc.getString("content") ?: return@mapNotNull null
+                    val rawContent = doc.getString("content") ?: return@mapNotNull null
+                    val (parsedTitle, parsedBody) = if (rawContent.contains(TITLE_SEP)) {
+                        val parts = rawContent.split(TITLE_SEP, limit = 2)
+                        parts[0] to parts[1]
+                    } else {
+                        "" to rawContent
+                    }
                     SharedNote(
                         id = doc.getString("id") ?: doc.id,
                         authorId = doc.getString("authorId") ?: "",
                         authorName = doc.getString("authorName") ?: "",
-                        content = content,
+                        title = parsedTitle,
+                        content = parsedBody,
                         categoryKey = doc.getString("categoryKey") ?: doc.getString("category") ?: "msg",
                         isPinned = doc.getBoolean("isPinned") ?: doc.getBoolean("pinned") ?: false,
                         timestamp = doc.getLong("timestamp") ?: System.currentTimeMillis()
@@ -396,6 +409,7 @@ class FirebaseSyncManager(private val context: Context) {
     fun pushNote(coupleId: String, note: SharedNote, onError: ((String) -> Unit)? = null) {
         val firestore = db ?: return
         val uid = currentUserId ?: note.authorId
+        val encodedContent = if (note.title.isNotBlank()) "${note.title}$TITLE_SEP${note.content}" else note.content
         firestore.collection("couples").document(coupleId)
             .collection("notes").document(note.id)
             .set(
@@ -403,7 +417,7 @@ class FirebaseSyncManager(private val context: Context) {
                     "id" to note.id,
                     "authorId" to uid,
                     "authorName" to note.authorName.ifBlank { "User" }.take(60),
-                    "content" to note.content.take(2000),
+                    "content" to encodedContent.take(2000),
                     "categoryKey" to note.categoryKey.ifBlank { "msg" }.take(40),
                     "isPinned" to note.isPinned,
                     "timestamp" to note.timestamp.coerceAtLeast(0L)
@@ -433,5 +447,6 @@ class FirebaseSyncManager(private val context: Context) {
 
     companion object {
         private const val TAG = "FirebaseSyncManager"
+        private const val TITLE_SEP = "\u001F"
     }
 }

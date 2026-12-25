@@ -1,11 +1,13 @@
 package com.nabda.couples.ui.screens
 
 import android.app.DatePickerDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -21,59 +23,72 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteForever
-import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nabda.couples.BuildConfig
 import com.nabda.couples.data.i18n.LocalAppStrings
 import com.nabda.couples.data.model.AppLanguage
 import com.nabda.couples.data.model.AppState
+import com.nabda.couples.ui.components.ConnectionStatusPill
 import com.nabda.couples.ui.components.NabdaCard
+import com.nabda.couples.ui.components.NabdaTopBar
 import com.nabda.couples.ui.components.SectionHeader
-import com.nabda.couples.ui.theme.AmberWarning
-import com.nabda.couples.ui.theme.CoralAlert
-import com.nabda.couples.ui.theme.CyanInfo
-import com.nabda.couples.ui.theme.MintSuccess
-import com.nabda.couples.ui.theme.PlumBorder
-import com.nabda.couples.ui.theme.PlumCard
-import com.nabda.couples.ui.theme.PlumCardElevated
-import com.nabda.couples.ui.theme.PlumSurface
+import com.nabda.couples.ui.components.SoftChip
+import com.nabda.couples.ui.theme.BlushBackground
+import com.nabda.couples.ui.theme.BlushTint
+import com.nabda.couples.ui.theme.InkPrimary
+import com.nabda.couples.ui.theme.InkSecondary
+import com.nabda.couples.ui.theme.OfflineCoral
+import com.nabda.couples.ui.theme.OfflineCoralSoft
+import com.nabda.couples.ui.theme.PureCard
+import com.nabda.couples.ui.theme.RoseBorder
 import com.nabda.couples.ui.theme.RosePrimary
-import com.nabda.couples.ui.theme.TextSecondary
+import com.nabda.couples.ui.theme.RosePrimaryDark
+import com.nabda.couples.util.InAppUpdater
 import com.nabda.couples.util.TimeUtils
 import java.util.Calendar
 
+/**
+ * Grouped Settings Screen matching Image 6 of 7:
+ * - Version pill badge in top bar
+ * - Grouped Language & Identity card
+ * - Pairing code & partner status card
+ * - Location & Background sync card
+ * - Soft blush Auto-Update (GitHub Releases) card
+ * - Reset Data card with confirmation dialog
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
@@ -82,8 +97,10 @@ fun SettingsScreen(
     onUpdateProfile: (String, String) -> Unit,
     onUpdateStartDate: (Long) -> Unit,
     onUpdateSettings: (Int, Int) -> Unit,
+    onToggleLocationSharing: (Boolean) -> Unit,
     onRegeneratePairCode: () -> String,
     onPairWithCloud: (String, Boolean) -> Unit,
+    onCheckForUpdates: () -> Unit,
     onTestNotification: () -> Unit,
     onResetAllData: () -> Unit
 ) {
@@ -91,350 +108,349 @@ fun SettingsScreen(
     val context = LocalContext.current
     val currentLang = AppLanguage.fromCode(state.profile.languageCode)
 
+    var showLangDialog by remember { mutableStateOf(false) }
+    var showProfileDialog by remember { mutableStateOf(false) }
+    var showResetConfirm by remember { mutableStateOf(false) }
+
     var firstName by remember(state.myStatus.displayName) { mutableStateOf(state.myStatus.displayName) }
     var nickname by remember(state.myStatus.nickname) { mutableStateOf(state.myStatus.nickname) }
     var joinCode by remember { mutableStateOf("") }
-    var locInterval by remember(state.profile.locationIntervalMinutes) {
-        mutableFloatStateOf(state.profile.locationIntervalMinutes.toFloat())
-    }
-    var lowBattery by remember(state.profile.lowBatteryAlertThreshold) {
-        mutableFloatStateOf(state.profile.lowBatteryAlertThreshold.toFloat())
-    }
-    var showResetConfirm by remember { mutableStateOf(false) }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(BlushBackground)
     ) {
-        item {
-            SectionHeader(title = s.settingsTitle, subtitle = s.settingsSubtitle)
-        }
+        NabdaTopBar(
+            trailing = {
+                SoftChip(
+                    text = "v${BuildConfig.VERSION_NAME}",
+                    bgColor = BlushTint,
+                    contentColor = RosePrimaryDark
+                )
+            }
+        )
 
-        // Language & Dialect Switcher
-        item {
-            NabdaCard {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.Translate,
-                            contentDescription = null,
-                            tint = RosePrimary,
-                            modifier = Modifier.size(20.dp)
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            item {
+                SectionHeader(title = s.settingsTitle, subtitle = s.settingsSubtitle)
+            }
+
+            // 1. Language & Identity Group Card (Image 6)
+            item {
+                Text(
+                    text = when (s.lang) {
+                        AppLanguage.EN -> "Language & Identity"
+                        AppLanguage.ID -> "Bahasa & Identitas"
+                        else -> "اللغة والهوية"
+                    },
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                NabdaCard {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        SettingsRow(
+                            label = s.languageSectionTitle,
+                            value = currentLang.displayName,
+                            trailingIcon = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            onClick = { showLangDialog = true }
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(s.languageSectionTitle, style = MaterialTheme.typography.titleMedium)
+                        HorizontalDivider(color = RoseBorder, thickness = 0.8.dp)
+                        SettingsRow(
+                            label = s.firstNameLabel,
+                            value = state.myStatus.displayName.ifBlank { "—" },
+                            trailingIcon = Icons.Rounded.Edit,
+                            onClick = { showProfileDialog = true }
+                        )
+                        HorizontalDivider(color = RoseBorder, thickness = 0.8.dp)
+                        SettingsRow(
+                            label = s.nicknameLabel,
+                            value = state.myStatus.nickname.ifBlank { "—" },
+                            trailingIcon = Icons.Rounded.Edit,
+                            onClick = { showProfileDialog = true }
+                        )
+                        HorizontalDivider(color = RoseBorder, thickness = 0.8.dp)
+                        val hasDate = state.profile.relationshipStartDate > 0L
+                        SettingsRow(
+                            label = s.sincePrefix,
+                            value = if (hasDate) TimeUtils.formatDate(state.profile.relationshipStartDate, s.lang) else "—",
+                            trailingIcon = Icons.Rounded.CalendarMonth,
+                            onClick = {
+                                val cal = Calendar.getInstance().apply {
+                                    if (hasDate) timeInMillis = state.profile.relationshipStartDate
+                                }
+                                DatePickerDialog(
+                                    context,
+                                    { _, year, month, day ->
+                                        val picked = Calendar.getInstance().apply {
+                                            set(year, month, day, 0, 0, 0)
+                                        }
+                                        onUpdateStartDate(picked.timeInMillis)
+                                    },
+                                    cal.get(Calendar.YEAR),
+                                    cal.get(Calendar.MONTH),
+                                    cal.get(Calendar.DAY_OF_MONTH)
+                                ).apply {
+                                    datePicker.maxDate = System.currentTimeMillis()
+                                }.show()
+                            }
+                        )
                     }
+                }
+            }
 
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+            // 2. Pairing Code & Partner Card (Image 6)
+            item {
+                Text(text = s.pairCodeTitle, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                Spacer(modifier = Modifier.height(6.dp))
+                NabdaCard {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        AppLanguage.entries.forEach { lang ->
-                            val active = currentLang == lang
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (active) RosePrimary.copy(alpha = 0.22f) else PlumCard,
-                                border = BorderStroke(1.dp, if (active) RosePrimary else PlumBorder),
-                                modifier = Modifier.clickable { onSelectLanguage(lang) }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    if (active) {
-                                        Icon(
-                                            Icons.Rounded.CheckCircle,
-                                            contentDescription = null,
-                                            tint = RosePrimary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                    }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column {
+                                Text(s.pairCodeTitle, style = MaterialTheme.typography.labelMedium)
+                                val code = state.profile.pairCode
+                                val spaced = if (code.length == 6) "${code.substring(0, 3)} ${code.substring(3, 6)}" else code
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                                     Text(
-                                        text = lang.displayName,
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            color = if (active) Color.White else TextSecondary,
-                                            fontWeight = FontWeight.Bold
+                                        text = "\u2066$spaced\u2069",
+                                        style = MaterialTheme.typography.titleLarge.copy(
+                                            letterSpacing = 2.sp,
+                                            color = InkPrimary
                                         )
                                     )
                                 }
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                ConnectionStatusPill(
+                                    isOnline = state.partnerStatus != null,
+                                    onlineText = state.partnerStatus?.nickname ?: s.firebaseReadyTitle,
+                                    offlineText = s.notPairedTitle
+                                )
+                                IconButton(
+                                    onClick = {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        cm.setPrimaryClip(ClipData.newPlainText("Nabda Code", state.profile.pairCode))
+                                    }
+                                ) {
+                                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, tint = RosePrimary, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+
+                        if (!state.profile.isPairedWithCloud) {
+                            OutlinedTextField(
+                                value = joinCode,
+                                onValueChange = { if (it.length <= 6) joinCode = it.filter(Char::isDigit) },
+                                label = { Text(s.joinCodeLabel) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Button(
+                                enabled = joinCode.length == 6,
+                                onClick = { onPairWithCloud(joinCode, false) },
+                                colors = ButtonDefaults.buttonColors(containerColor = RosePrimary),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth().height(46.dp)
+                            ) {
+                                Text(s.joinPartnerBtn, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
                 }
             }
-        }
 
-        // Firebase Cloud Status
-        item {
-            val isReady = state.isFirebaseReady
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                color = (if (isReady) MintSuccess else AmberWarning).copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, (if (isReady) MintSuccess else AmberWarning).copy(alpha = 0.4f))
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = if (isReady) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
-                        contentDescription = null,
-                        tint = if (isReady) MintSuccess else AmberWarning,
-                        modifier = Modifier.size(28.dp)
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = if (isReady) s.firebaseReadyTitle else s.firebaseMissingTitle,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = if (isReady) MintSuccess else AmberWarning
-                        )
-                        Text(
-                            text = if (isReady) s.firebaseReadySub else s.firebaseMissingSub,
-                            style = MaterialTheme.typography.bodyMedium
-                        )
+            // 3. Location & Background Sync Card (Image 6)
+            item {
+                Text(text = s.locBatterySectionTitle, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                Spacer(modifier = Modifier.height(6.dp))
+                NabdaCard {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(s.shareLocationTitle, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium))
+                                Text(s.locIntervalLabel(state.profile.locationIntervalMinutes), style = MaterialTheme.typography.labelMedium)
+                            }
+                            Switch(
+                                checked = state.myStatus.locationSharingEnabled,
+                                onCheckedChange = onToggleLocationSharing,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = RosePrimary
+                                )
+                            )
+                        }
                     }
                 }
             }
-        }
 
-        // Pairing Card
-        item {
-            NabdaCard {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(s.pairCodeTitle, style = MaterialTheme.typography.titleMedium)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(PlumCardElevated)
-                            .padding(vertical = 14.dp),
-                        contentAlignment = Alignment.Center
+            // 4. Auto-Update (GitHub Releases) Soft Blush Card (Image 6!)
+            item {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    color = BlushTint,
+                    border = BorderStroke(1.dp, RoseBorder)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = state.profile.pairCode,
-                            style = MaterialTheme.typography.headlineLarge.copy(
-                                letterSpacing = 6.sp,
-                                color = RosePrimary,
+                            text = when (s.lang) {
+                                AppLanguage.EN -> "Auto-Update (GitHub Releases)"
+                                AppLanguage.ID -> "Update Otomatis (GitHub Releases)"
+                                else -> "التحديث التلقائي (GitHub Releases)"
+                            },
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = InkPrimary)
+                        )
+                        Text(
+                            text = "${InAppUpdater.GITHUB_OWNER}/${InAppUpdater.GITHUB_REPO} • v${BuildConfig.VERSION_NAME}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = RosePrimaryDark
+                        )
+                        Button(
+                            onClick = onCheckForUpdates,
+                            colors = ButtonDefaults.buttonColors(containerColor = RosePrimary),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().height(46.dp)
+                        ) {
+                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = when (s.lang) {
+                                    AppLanguage.EN -> "Check for Updates"
+                                    AppLanguage.ID -> "Cek Update"
+                                    else -> "فحص التحديثات"
+                                },
                                 fontWeight = FontWeight.Bold
                             )
-                        )
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = { onRegeneratePairCode() },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(s.newCodeBtn, maxLines = 1)
                         }
-                        Button(
-                            onClick = { onPairWithCloud(state.profile.pairCode, true) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = RosePrimary)
-                        ) {
-                            Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(s.createRoomBtn, maxLines = 1)
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = joinCode,
-                        onValueChange = { if (it.length <= 6) joinCode = it.filter(Char::isDigit) },
-                        label = { Text(s.joinCodeLabel) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Button(
-                        onClick = { if (joinCode.length == 6) onPairWithCloud(joinCode, false) },
-                        enabled = joinCode.length == 6,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text(s.joinPartnerBtn)
                     }
                 }
             }
-        }
 
-        // Profile (Name & Nickname + Start Date)
-        item {
-            NabdaCard {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(s.profileSectionTitle, style = MaterialTheme.typography.titleMedium)
+            // 5. Reset Data Card (Image 6)
+            item {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showResetConfirm = true },
+                    shape = RoundedCornerShape(18.dp),
+                    color = OfflineCoralSoft,
+                    border = BorderStroke(1.dp, OfflineCoral.copy(alpha = 0.35f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.DeleteForever, contentDescription = null, tint = OfflineCoral)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = s.resetDataBtn,
+                                style = MaterialTheme.typography.titleMedium.copy(color = OfflineCoral, fontSize = 14.sp)
+                            )
+                            Text(
+                                text = s.resetConfirmBody,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = InkSecondary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
+            item { Spacer(modifier = Modifier.height(14.dp)) }
+        }
+    }
+
+    if (showLangDialog) {
+        AlertDialog(
+            onDismissRequest = { showLangDialog = false },
+            containerColor = PureCard,
+            title = { Text(s.languageSectionTitle) },
+            text = {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AppLanguage.entries.forEach { lang ->
+                        SoftChip(
+                            text = lang.displayName,
+                            selected = currentLang == lang,
+                            onClick = {
+                                onSelectLanguage(lang)
+                                showLangDialog = false
+                            }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showLangDialog = false }) { Text(s.cancelBtn) }
+            }
+        )
+    }
+
+    if (showProfileDialog) {
+        AlertDialog(
+            onDismissRequest = { showProfileDialog = false },
+            containerColor = PureCard,
+            title = { Text(s.profileSectionTitle) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = firstName,
                         onValueChange = { firstName = it },
                         label = { Text(s.firstNameLabel) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                        singleLine = true
                     )
                     OutlinedTextField(
                         value = nickname,
                         onValueChange = { nickname = it },
                         label = { Text(s.nicknameLabel) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                        singleLine = true
                     )
-                    Button(
-                        onClick = {
-                            if (firstName.isNotBlank() && nickname.isNotBlank()) {
-                                onUpdateProfile(firstName, nickname)
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = RosePrimary)
-                    ) {
-                        Text(s.saveProfileBtn, fontWeight = FontWeight.Bold)
-                    }
-
-                    val hasDate = state.profile.relationshipStartDate > 0L
-                    OutlinedButton(
-                        onClick = {
-                            val cal = Calendar.getInstance().apply {
-                                if (hasDate) timeInMillis = state.profile.relationshipStartDate
-                            }
-                            DatePickerDialog(
-                                context,
-                                { _, year, month, day ->
-                                    val picked = Calendar.getInstance().apply {
-                                        set(year, month, day, 0, 0, 0)
-                                    }
-                                    onUpdateStartDate(picked.timeInMillis)
-                                },
-                                cal.get(Calendar.YEAR),
-                                cal.get(Calendar.MONTH),
-                                cal.get(Calendar.DAY_OF_MONTH)
-                            ).apply {
-                                // Only allow today or past dates — never future dates!
-                                datePicker.maxDate = System.currentTimeMillis()
-                            }.show()
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(Icons.Rounded.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (hasDate) {
-                                "${s.sincePrefix}: ${TimeUtils.formatDate(state.profile.relationshipStartDate, s.lang)}"
-                            } else {
-                                "${s.sincePrefix}: —"
-                            },
-                            maxLines = 1
-                        )
-                    }
                 }
-            }
-        }
-
-        // Location & Battery settings
-        item {
-            NabdaCard {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(s.locBatterySectionTitle, style = MaterialTheme.typography.titleMedium)
-
-                    Text(
-                        text = s.locIntervalLabel(locInterval.toInt()),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = CyanInfo
-                    )
-                    Slider(
-                        value = locInterval,
-                        onValueChange = { locInterval = it },
-                        valueRange = 1f..30f,
-                        steps = 28,
-                        colors = SliderDefaults.colors(thumbColor = RosePrimary, activeTrackColor = RosePrimary)
-                    )
-
-                    Text(
-                        text = s.lowBatteryLabel(lowBattery.toInt()),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary
-                    )
-                    Slider(
-                        value = lowBattery,
-                        onValueChange = { lowBattery = it },
-                        valueRange = 10f..40f,
-                        steps = 5,
-                        colors = SliderDefaults.colors(thumbColor = RosePrimary, activeTrackColor = RosePrimary)
-                    )
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = { onUpdateSettings(locInterval.toInt(), lowBattery.toInt()) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = RosePrimary)
-                        ) {
-                            Text(s.saveSettingsBtn, maxLines = 1)
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (firstName.isNotBlank() && nickname.isNotBlank()) {
+                            onUpdateProfile(firstName, nickname)
+                            showProfileDialog = false
                         }
-                        OutlinedButton(
-                            onClick = onTestNotification,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(s.testNotifBtn, maxLines = 1)
-                        }
-                    }
-                }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = RosePrimary)
+                ) { Text(s.saveProfileBtn) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showProfileDialog = false }) { Text(s.cancelBtn) }
             }
-        }
-
-        // Reset Data button
-        item {
-            OutlinedButton(
-                onClick = { showResetConfirm = true },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp),
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, CoralAlert.copy(alpha = 0.6f))
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.DeleteForever,
-                    contentDescription = null,
-                    tint = CoralAlert,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(s.resetDataBtn, color = CoralAlert)
-            }
-        }
-
-        item { Spacer(modifier = Modifier.height(14.dp)) }
+        )
     }
 
     if (showResetConfirm) {
         AlertDialog(
             onDismissRequest = { showResetConfirm = false },
-            containerColor = PlumSurface,
+            containerColor = PureCard,
             title = { Text(s.resetConfirmTitle) },
             text = { Text(s.resetConfirmBody) },
             confirmButton = {
@@ -443,7 +459,7 @@ fun SettingsScreen(
                         showResetConfirm = false
                         onResetAllData()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = CoralAlert)
+                    colors = ButtonDefaults.buttonColors(containerColor = OfflineCoral)
                 ) {
                     Text(s.resetConfirmYes, color = Color.White)
                 }
@@ -454,5 +470,41 @@ fun SettingsScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun SettingsRow(
+    label: String,
+    value: String,
+    trailingIcon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium, color = InkPrimary)
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium,
+                color = InkSecondary
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Icon(
+                imageVector = trailingIcon,
+                contentDescription = null,
+                tint = RosePrimary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
     }
 }

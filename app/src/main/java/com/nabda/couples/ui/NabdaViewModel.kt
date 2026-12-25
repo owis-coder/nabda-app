@@ -41,8 +41,25 @@ class NabdaViewModel(application: Application) : AndroidViewModel(application) {
         repository.setLanguage(lang)
     }
 
+    fun saveOnboardingIdentity(firstName: String, nickname: String, avatarEmoji: String, lang: AppLanguage) {
+        repository.saveOnboardingIdentity(firstName, nickname, avatarEmoji, lang)
+    }
+
     fun completeOnboarding(firstName: String, nickname: String, lang: AppLanguage) {
         repository.completeOnboarding(firstName, nickname, lang)
+    }
+
+    fun pairAndFinishOnboarding(pairCode: String, isCreating: Boolean, onDone: (Result<String>) -> Unit) {
+        viewModelScope.launch {
+            val result = repository.pairWithCloud(pairCode, isCreating)
+            if (result.isSuccess) {
+                repository.markOnboardingComplete()
+                _toastMessage.value = s().toastPairedOk
+            } else {
+                _toastMessage.value = result.exceptionOrNull()?.message ?: s().toastJoinFail
+            }
+            onDone(result)
+        }
     }
 
     fun updateProfile(firstName: String, nickname: String) {
@@ -106,8 +123,8 @@ class NabdaViewModel(application: Application) : AndroidViewModel(application) {
         _toastMessage.value = str.toastTestSent
     }
 
-    fun addNote(content: String, categoryKey: String = "msg") {
-        repository.addNote(content, categoryKey) { err ->
+    fun addNote(content: String, categoryKey: String = "msg", title: String = "", isPinned: Boolean = false) {
+        repository.addNote(content, categoryKey, title, isPinned) { err ->
             _toastMessage.value = err
         }
         _toastMessage.value = s().toastNoteAdded
