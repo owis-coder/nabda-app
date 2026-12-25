@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">نبضة</string>
+    <string name="channel_reminders_name">التذكيرات المتكررة</string>
+    <string name="channel_reminders_desc">إشعارات التذكيرات المحددة بالوقت أو المتكررة كل ساعة</string>
+    <string name="channel_love_name">إشعارات الشريك السريعة</string>
+    <string name="channel_love_desc">رسائل أشتاق لك، أحبك، وإشعارات التواصل الفوري</string>
+    <string name="channel_location_name">مشاركة الموقع الحي</string>
+    <string name="channel_location_desc">إشعار دائم أثناء تفعيل مشاركة الموقع في الخلفية</string>
+    <string name="channel_status_name">حالة هاتف الشريك</string>
+    <string name="channel_status_desc">تنبيهات البطارية المنخفضة أو تغيّر حالة الهاتف</string>
+</resources>

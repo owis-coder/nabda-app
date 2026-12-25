@@ -1,0 +1,21 @@
+# Build artifacts & caches
+.gradle/
+build/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Local config & secrets
+local.properties
+*.jks
+*.keystore
+keystore.properties
+app/google-services.json
+
+# IDE
+.idea/
+*.iml
+
+# Temporary APKs at root (releases go in GitHub Releases)
+*.apk

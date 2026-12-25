@@ -1,0 +1,508 @@
+package com.nabda.couples.data
+
+import android.content.Context
+import android.util.Log
+import com.nabda.couples.data.i18n.StringsCatalog
+import com.nabda.couples.data.local.LocalStore
+import com.nabda.couples.data.model.AppLanguage
+import com.nabda.couples.data.model.AppState
+import com.nabda.couples.data.model.LocationEntry
+import com.nabda.couples.data.model.MoodOption
+import com.nabda.couples.data.model.PingMessage
+import com.nabda.couples.data.model.PingType
+import com.nabda.couples.data.model.ReminderItem
+import com.nabda.couples.data.model.RepeatType
+import com.nabda.couples.data.model.SharedNote
+import com.nabda.couples.data.remote.FirebaseSyncManager
+import com.nabda.couples.util.DeviceSnapshot
+import com.nabda.couples.util.DeviceStatusMonitor
+import com.nabda.couples.util.DeviceStatusObserver
+import com.nabda.couples.util.NotificationHelper
+import com.nabda.couples.util.ReminderScheduler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+enum class PingSendResult { SENT, NOT_PAIRED, OFFLINE }
+
+class NabdaRepository(private val context: Context) {
+    private val localStore = LocalStore(context)
+    val firebaseSync = FirebaseSyncManager(context)
+    private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val _state = MutableStateFlow(
+        localStore.load().copy(isFirebaseReady = firebaseSync.isAvailable)
+    )
+    val state: StateFlow<AppState> = _state.asStateFlow()
+
+    private val statusObserver = DeviceStatusObserver(context) { snapshot ->
+        applyDeviceSnapshot(snapshot)
+    }
+
+    init {
+        rescheduleAllReminders()
+        refreshMyDeviceStatus()
+        statusObserver.start()
+        startHeartbeat()
+
+        val cur = _state.value
+        if (cur.profile.isPairedWithCloud && cur.profile.coupleId.isNotBlank() && firebaseSync.isAvailable) {
+            attachCloudListeners(cur.profile.coupleId, firebaseSync.currentUserId ?: cur.profile.myUserId)
+        }
+    }
+
+    private fun startHeartbeat() {
+        repoScope.launch {
+            while (isActive) {
+                delay(25_000L)
+                runCatching {
+                    val snap = DeviceStatusMonitor.capture(context)
+                    applyDeviceSnapshot(snap)
+                }
+            }
+        }
+    }
+
+    private fun applyDeviceSnapshot(snap: DeviceSnapshot) {
+        val now = System.currentTimeMillis()
+        commit { s ->
+            s.copy(
+                myStatus = s.myStatus.copy(
+                    batteryLevel = snap.batteryLevel,
+                    isCharging = snap.isCharging,
+                    ringerMode = snap.ringerMode,
+                    networkType = snap.networkType,
+                    isScreenOn = snap.isScreenOn,
+                    lastSeenAt = now
+                )
+            )
+        }
+        val current = _state.value
+        if (snap.isOnline && current.profile.isPairedWithCloud && firebaseSync.isAvailable) {
+            firebaseSync.pushMyStatus(current.profile.coupleId, current.myStatus)
+        }
+    }
+
+    private fun attachCloudListeners(coupleId: String, myUid: String) {
+        firebaseSync.startListening(
+            coupleId = coupleId,
+            myUid = myUid,
+            onCoupleStartDate = { remoteDate ->
+                commit { s ->
+                    if (s.profile.relationshipStartDate != remoteDate) {
+                        s.copy(profile = s.profile.copy(relationshipStartDate = remoteDate))
+                    } else s
+                }
+            },
+            onPartnerStatus = { partner ->
+                commit { s ->
+                    s.copy(
+                        partnerStatus = partner,
+                        profile = s.profile.copy(isPartnerJoined = partner != null)
+                    )
+                }
+            },
+            onPingsUpdated = { allPings, incomingNew ->
+                commit { s -> s.copy(pings = allPings) }
+                // Notify ONLY for incoming pings sent by the PARTNER!
+                incomingNew.forEach { ping ->
+                    NotificationHelper.showLovePingNotification(
+                        context = context,
+                        title = ping.title.ifBlank { "${ping.fromName} ${ping.emoji}" },
+                        body = ping.body
+                    )
+                }
+            },
+            onRemindersUpdated = { remoteReminders ->
+                if (remoteReminders.isNotEmpty()) {
+                    commit { s -> s.copy(reminders = remoteReminders.sortedBy { it.nextTriggerAt }) }
+                    rescheduleAllReminders()
+                }
+            },
+            onNotesUpdated = { remoteNotes ->
+                commit { s -> s.copy(notes = remoteNotes.sortedByDescending { it.isPinned }) }
+            }
+        )
+    }
+
+    private fun strings() = StringsCatalog.forLanguage(
+        AppLanguage.fromCode(_state.value.profile.languageCode)
+    )
+
+    private fun commit(transform: (AppState) -> AppState) {
+        val next = transform(_state.value).copy(isFirebaseReady = firebaseSync.isAvailable)
+        _state.value = next
+        localStore.save(next)
+    }
+
+    fun setLanguage(lang: AppLanguage) {
+        commit { s ->
+            s.copy(profile = s.profile.copy(languageCode = lang.code))
+        }
+    }
+
+    fun completeOnboarding(firstName: String, nickname: String, lang: AppLanguage) {
+        val cleanName = firstName.trim()
+        val cleanNick = nickname.trim()
+        val now = System.currentTimeMillis()
+        commit { s ->
+            s.copy(
+                profile = s.profile.copy(
+                    isOnboarded = true,
+                    languageCode = lang.code
+                ),
+                myStatus = s.myStatus.copy(
+                    displayName = cleanName,
+                    nickname = cleanNick,
+                    lastSeenAt = now
+                )
+            )
+        }
+    }
+
+    fun updateProfile(firstName: String, nickname: String) {
+        commit { s ->
+            s.copy(
+                myStatus = s.myStatus.copy(
+                    displayName = firstName.trim(),
+                    nickname = nickname.trim()
+                )
+            )
+        }
+        val current = _state.value
+        if (current.profile.isPairedWithCloud && firebaseSync.isAvailable && DeviceStatusMonitor.isOnline(context)) {
+            firebaseSync.pushMyStatus(current.profile.coupleId, current.myStatus)
+        }
+    }
+
+    fun resetAllData() {
+        firebaseSync.stopListening()
+        _state.value.reminders.forEach { ReminderScheduler.cancel(context, it.id) }
+        val fresh = localStore.clearAll().copy(isFirebaseReady = firebaseSync.isAvailable)
+        _state.value = fresh
+        refreshMyDeviceStatus()
+    }
+
+    fun refreshMyDeviceStatus() {
+        applyDeviceSnapshot(DeviceStatusMonitor.capture(context))
+    }
+
+    fun updateMyLocation(lat: Double, lon: Double, accuracy: Float, label: String) {
+        val now = System.currentTimeMillis()
+        commit { s ->
+            val ownerDisplay = s.myStatus.nickname.ifBlank { s.myStatus.displayName }
+            val newEntry = LocationEntry(
+                userId = s.myStatus.userId,
+                ownerName = ownerDisplay,
+                latitude = lat,
+                longitude = lon,
+                timestamp = now,
+                label = label
+            )
+            s.copy(
+                myStatus = s.myStatus.copy(
+                    hasLocation = true,
+                    latitude = lat,
+                    longitude = lon,
+                    accuracyMeters = accuracy,
+                    locationLabel = label,
+                    lastSeenAt = now
+                ),
+                locationHistory = (listOf(newEntry) + s.locationHistory).take(50)
+            )
+        }
+        val current = _state.value
+        if (current.profile.isPairedWithCloud && firebaseSync.isAvailable && DeviceStatusMonitor.isOnline(context)) {
+            firebaseSync.pushMyStatus(current.profile.coupleId, current.myStatus)
+        }
+    }
+
+    fun setLocationSharingEnabled(enabled: Boolean) {
+        commit { s ->
+            s.copy(myStatus = s.myStatus.copy(locationSharingEnabled = enabled))
+        }
+        val current = _state.value
+        if (current.profile.isPairedWithCloud && firebaseSync.isAvailable && DeviceStatusMonitor.isOnline(context)) {
+            firebaseSync.pushMyStatus(current.profile.coupleId, current.myStatus)
+        }
+    }
+
+    fun setMyMood(mood: MoodOption) {
+        val now = System.currentTimeMillis()
+        commit { s ->
+            s.copy(
+                myStatus = s.myStatus.copy(
+                    moodId = mood.id,
+                    moodEmoji = mood.emoji,
+                    lastSeenAt = now
+                )
+            )
+        }
+        val current = _state.value
+        if (current.profile.isPairedWithCloud && firebaseSync.isAvailable && DeviceStatusMonitor.isOnline(context)) {
+            firebaseSync.pushMyStatus(current.profile.coupleId, current.myStatus)
+        }
+    }
+
+    fun sendPing(type: PingType, customBody: String? = null): PingSendResult {
+        val current = _state.value
+        val partner = current.partnerStatus
+        // 1. Must be connected to the internet to send notifications/pings!
+        if (!DeviceStatusMonitor.isOnline(context)) {
+            return PingSendResult.OFFLINE
+        }
+        // 2. Must be paired with a partner's device!
+        if (!current.profile.isPairedWithCloud || partner == null) {
+            return PingSendResult.NOT_PAIRED
+        }
+        val s = strings()
+        val body = customBody?.takeIf { it.isNotBlank() } ?: s.pingBody(type)
+        val senderName = current.myStatus.nickname.ifBlank { current.myStatus.displayName }
+        val uid = firebaseSync.currentUserId ?: current.myStatus.userId
+        val ping = PingMessage(
+            fromUserId = uid,
+            fromName = senderName,
+            toUserId = partner.userId,
+            type = type,
+            title = "$senderName • ${s.pingLabel(type)} ${type.emoji}",
+            body = body,
+            emoji = type.emoji,
+            timestamp = System.currentTimeMillis()
+        )
+        commit { st ->
+            st.copy(pings = (listOf(ping) + st.pings).take(40))
+        }
+        // Push to Firestore so ONLY the partner's phone receives the notification!
+        if (firebaseSync.isAvailable) {
+            firebaseSync.pushPing(current.profile.coupleId, ping)
+        }
+        return PingSendResult.SENT
+    }
+
+    fun addReminder(reminder: ReminderItem) {
+        val uid = firebaseSync.currentUserId ?: _state.value.myStatus.userId
+        val scheduled = reminder.copy(
+            createdBy = uid,
+            nextTriggerAt = ReminderScheduler.computeNextTrigger(reminder)
+        )
+        commit { s ->
+            s.copy(reminders = (listOf(scheduled) + s.reminders).sortedBy { it.nextTriggerAt })
+        }
+        if (scheduled.isEnabled) {
+            ReminderScheduler.schedule(context, scheduled)
+        }
+        val current = _state.value
+        if (current.profile.isPairedWithCloud && firebaseSync.isAvailable) {
+            firebaseSync.pushReminder(current.profile.coupleId, scheduled)
+        }
+    }
+
+    fun toggleReminder(reminderId: String, enabled: Boolean) {
+        var updated: ReminderItem? = null
+        commit { s ->
+            s.copy(
+                reminders = s.reminders.map { r ->
+                    if (r.id == reminderId) {
+                        val next = r.copy(
+                            isEnabled = enabled,
+                            nextTriggerAt = if (enabled) {
+                                ReminderScheduler.computeNextTrigger(r)
+                            } else {
+                                r.nextTriggerAt
+                            }
+                        )
+                        updated = next
+                        next
+                    } else r
+                }
+            )
+        }
+        updated?.let { r ->
+            if (r.isEnabled) ReminderScheduler.schedule(context, r)
+            else ReminderScheduler.cancel(context, r.id)
+            val current = _state.value
+            if (current.profile.isPairedWithCloud && firebaseSync.isAvailable) {
+                firebaseSync.pushReminder(current.profile.coupleId, r)
+            }
+        }
+    }
+
+    fun deleteReminder(reminderId: String) {
+        ReminderScheduler.cancel(context, reminderId)
+        commit { s ->
+            s.copy(reminders = s.reminders.filterNot { it.id == reminderId })
+        }
+        val current = _state.value
+        if (current.profile.isPairedWithCloud && firebaseSync.isAvailable) {
+            firebaseSync.deleteReminder(current.profile.coupleId, reminderId)
+        }
+    }
+
+    fun onReminderFired(reminderId: String) {
+        val target = _state.value.reminders.firstOrNull { it.id == reminderId } ?: return
+        if (target.repeatType == RepeatType.ONCE) {
+            toggleReminder(reminderId, false)
+        } else {
+            val nextTime = ReminderScheduler.computeNextTrigger(
+                reminder = target,
+                fromTimeMs = System.currentTimeMillis() + 60_000L
+            )
+            val updated = target.copy(nextTriggerAt = nextTime)
+            commit { s ->
+                s.copy(
+                    reminders = s.reminders.map { if (it.id == reminderId) updated else it }
+                        .sortedBy { it.nextTriggerAt }
+                )
+            }
+            ReminderScheduler.schedule(context, updated)
+        }
+    }
+
+    fun rescheduleAllReminders() {
+        _state.value.reminders.filter { it.isEnabled }.forEach { reminder ->
+            val updated = reminder.copy(
+                nextTriggerAt = if (reminder.nextTriggerAt > System.currentTimeMillis()) {
+                    reminder.nextTriggerAt
+                } else {
+                    ReminderScheduler.computeNextTrigger(reminder)
+                }
+            )
+            ReminderScheduler.schedule(context, updated)
+        }
+    }
+
+    fun addNote(content: String, categoryKey: String = "msg", onError: ((String) -> Unit)? = null) {
+        val trimmed = content.trim()
+        if (trimmed.isEmpty()) return
+        val current = _state.value
+        val author = current.myStatus.nickname.ifBlank { current.myStatus.displayName }.ifBlank { "User" }
+        val uid = firebaseSync.currentUserId ?: current.myStatus.userId
+        val note = SharedNote(
+            authorId = uid,
+            authorName = author,
+            content = trimmed,
+            categoryKey = categoryKey,
+            isPinned = false,
+            timestamp = System.currentTimeMillis()
+        )
+        commit { s ->
+            s.copy(notes = listOf(note) + s.notes)
+        }
+        if (current.profile.isPairedWithCloud && firebaseSync.isAvailable) {
+            firebaseSync.pushNote(current.profile.coupleId, note) { err ->
+                Log.e("NabdaRepository", "pushNote error: $err")
+                onError?.invoke(err)
+            }
+        }
+    }
+
+    fun togglePinNote(noteId: String) {
+        var newPinned = false
+        commit { s ->
+            s.copy(
+                notes = s.notes.map { n ->
+                    if (n.id == noteId) {
+                        newPinned = !n.isPinned
+                        n.copy(isPinned = newPinned)
+                    } else n
+                }.sortedByDescending { it.isPinned }
+            )
+        }
+        val current = _state.value
+        if (current.profile.isPairedWithCloud && firebaseSync.isAvailable) {
+            firebaseSync.updateNotePin(current.profile.coupleId, noteId, newPinned)
+        }
+    }
+
+    fun deleteNote(noteId: String) {
+        commit { s ->
+            s.copy(notes = s.notes.filterNot { it.id == noteId })
+        }
+        val current = _state.value
+        if (current.profile.isPairedWithCloud && firebaseSync.isAvailable) {
+            firebaseSync.deleteNote(current.profile.coupleId, noteId)
+        }
+    }
+
+    fun updateRelationshipStartDate(startDateMs: Long) {
+        val clamped = startDateMs.coerceAtMost(System.currentTimeMillis())
+        commit { s ->
+            s.copy(profile = s.profile.copy(relationshipStartDate = clamped))
+        }
+        val current = _state.value
+        if (current.profile.isPairedWithCloud && firebaseSync.isAvailable) {
+            firebaseSync.pushRelationshipStartDate(current.profile.coupleId, clamped)
+        }
+    }
+
+    fun updateSettings(locationIntervalMinutes: Int, lowBatteryThreshold: Int) {
+        commit { s ->
+            s.copy(
+                profile = s.profile.copy(
+                    locationIntervalMinutes = locationIntervalMinutes,
+                    lowBatteryAlertThreshold = lowBatteryThreshold
+                )
+            )
+        }
+    }
+
+    fun regeneratePairCode(): String {
+        val code = (100000..999999).random().toString()
+        commit { s ->
+            s.copy(profile = s.profile.copy(pairCode = code))
+        }
+        return code
+    }
+
+    suspend fun pairWithCloud(pairCode: String, isCreating: Boolean): Result<String> {
+        val s = strings()
+        if (!DeviceStatusMonitor.isOnline(context)) {
+            return Result.failure(IllegalStateException(s.netOffline))
+        }
+        if (!firebaseSync.isAvailable) {
+            return Result.failure(IllegalStateException(s.toastNeedFirebase))
+        }
+        val myDisplay = _state.value.myStatus.nickname.ifBlank { _state.value.myStatus.displayName }
+        val uidResult = firebaseSync.ensureSignedIn(myDisplay)
+        val uid = uidResult.getOrElse { return Result.failure(it) }
+
+        val coupleResult = if (isCreating) {
+            firebaseSync.createOrGetCouple(uid, pairCode, _state.value.profile.relationshipStartDate)
+        } else {
+            firebaseSync.joinCoupleByCode(uid, pairCode)
+        }
+        val coupleId = coupleResult.getOrElse { return Result.failure(it) }
+
+        commit { st ->
+            st.copy(
+                profile = st.profile.copy(
+                    coupleId = coupleId,
+                    pairCode = pairCode,
+                    isPairedWithCloud = true,
+                    myUserId = uid
+                ),
+                myStatus = st.myStatus.copy(userId = uid)
+            )
+        }
+        firebaseSync.pushMyStatus(coupleId, _state.value.myStatus)
+        attachCloudListeners(coupleId, uid)
+        return Result.success(coupleId)
+    }
+
+    companion object {
+        @Volatile
+        private var instance: NabdaRepository? = null
+
+        fun getInstance(context: Context): NabdaRepository {
+            return instance ?: synchronized(this) {
+                instance ?: NabdaRepository(context.applicationContext).also { instance = it }
+            }
+        }
+    }
+}
