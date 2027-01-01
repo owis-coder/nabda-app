@@ -8,6 +8,7 @@ import com.nabda.couples.data.PingSendResult
 import com.nabda.couples.data.i18n.StringsCatalog
 import com.nabda.couples.data.model.AppLanguage
 import com.nabda.couples.data.model.AppState
+import com.nabda.couples.data.model.CustomQuickPing
 import com.nabda.couples.data.model.MoodOption
 import com.nabda.couples.data.model.PingType
 import com.nabda.couples.data.model.ReminderItem
@@ -39,6 +40,10 @@ class NabdaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setLanguage(lang: AppLanguage) {
         repository.setLanguage(lang)
+    }
+
+    fun dismissBackgroundPrompt() {
+        repository.dismissBackgroundPrompt()
     }
 
     fun saveOnboardingIdentity(firstName: String, nickname: String, avatarEmoji: String, lang: AppLanguage) {
@@ -73,6 +78,10 @@ class NabdaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshMyStatus() {
         repository.refreshMyDeviceStatus()
+    }
+
+    fun refreshMyStatusWithToast() {
+        repository.refreshMyDeviceStatus()
         _toastMessage.value = s().toastStatusUpdated
     }
 
@@ -98,6 +107,33 @@ class NabdaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun sendCustomPing(custom: CustomQuickPing) {
+        val result = repository.sendPing(
+            type = PingType.CUSTOM,
+            customBody = custom.body.ifBlank { custom.label },
+            customTitleLabel = custom.label,
+            customEmoji = custom.emoji
+        )
+        _toastMessage.value = when (result) {
+            PingSendResult.SENT -> s().toastPingSent("${custom.label} ${custom.emoji}")
+            PingSendResult.OFFLINE -> s().netOffline
+            PingSendResult.NOT_PAIRED -> s().notPairedTitle
+        }
+    }
+
+    fun addCustomQuickPing(label: String, body: String, emoji: String, sendImmediately: Boolean) {
+        val created = repository.addCustomQuickPing(label, body, emoji) ?: return
+        if (sendImmediately) {
+            sendCustomPing(created)
+        } else {
+            _toastMessage.value = s().toastCustomPingAdded
+        }
+    }
+
+    fun deleteCustomQuickPing(id: String) {
+        repository.deleteCustomQuickPing(id)
+    }
+
     fun addReminder(reminder: ReminderItem) {
         repository.addReminder(reminder)
         _toastMessage.value = s().toastReminderSaved
@@ -113,12 +149,14 @@ class NabdaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun testReminderNotification() {
-        val str = s()
+        val lang = AppLanguage.fromCode(state.value.profile.languageCode)
+        val str = StringsCatalog.forLanguage(lang)
         NotificationHelper.showReminderNotification(
             context = getApplication(),
             reminderId = "test-${System.currentTimeMillis()}",
             title = str.appName,
-            message = str.toastTestSent
+            message = str.toastTestSent,
+            lang = lang
         )
         _toastMessage.value = str.toastTestSent
     }

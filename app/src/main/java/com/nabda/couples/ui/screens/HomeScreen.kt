@@ -2,8 +2,11 @@ package com.nabda.couples.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,14 +22,22 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -48,7 +59,9 @@ import androidx.compose.ui.unit.sp
 import com.nabda.couples.data.i18n.LocalAppStrings
 import com.nabda.couples.data.model.AppLanguage
 import com.nabda.couples.data.model.AppState
+import com.nabda.couples.data.model.CustomQuickPing
 import com.nabda.couples.data.model.MoodOption
+import com.nabda.couples.data.model.PingMessage
 import com.nabda.couples.data.model.PingType
 import com.nabda.couples.ui.components.CompactPartnerStatusCard
 import com.nabda.couples.ui.components.ConnectionStatusPill
@@ -67,13 +80,16 @@ import com.nabda.couples.ui.theme.RosePrimary
 import com.nabda.couples.ui.theme.RosePrimaryDark
 import com.nabda.couples.util.TimeUtils
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
     state: AppState,
     onRefreshStatus: () -> Unit,
     onSelectMood: (MoodOption) -> Unit,
     onSendPing: (PingType) -> Unit,
+    onSendCustomPing: (CustomQuickPing) -> Unit,
+    onAddCustomPing: (label: String, body: String, emoji: String, sendNow: Boolean) -> Unit,
+    onDeleteCustomPing: (String) -> Unit,
     onOpenMap: () -> Unit,
     onOpenReminders: () -> Unit,
     onOpenSettings: () -> Unit
@@ -85,6 +101,12 @@ fun HomeScreen(
     val isPaired = state.profile.isPairedWithCloud && partner != null
     val isMeOnline = state.myStatus.networkType != "offline"
     var showMoodPicker by remember { mutableStateOf(false) }
+    var showAddPingDialog by remember { mutableStateOf(false) }
+
+    // Built-in quick pings (excludes PingType.CUSTOM which is handled dynamically)
+    val builtInPings = remember {
+        PingType.entries.filterNot { it == PingType.CUSTOM }
+    }
 
     Column(
         modifier = Modifier
@@ -111,7 +133,7 @@ fun HomeScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // 1. Soft Blush Hero Relationship Counter Card (matching Image 2)
+            // 1. Soft Blush Hero Relationship Counter Card
             item {
                 Box(
                     modifier = Modifier
@@ -122,7 +144,6 @@ fun HomeScreen(
                         )
                         .clickable { onOpenSettings() }
                 ) {
-                    // Subtle decorative floating translucent circles/hearts backdrop
                     Canvas(modifier = Modifier.matchParentSize()) {
                         drawCircle(
                             color = Color.White.copy(alpha = 0.35f),
@@ -182,7 +203,7 @@ fun HomeScreen(
                 }
             }
 
-            // 2. Live Phone Status — 2 Side-by-Side Compact Cards (matching Image 2!)
+            // 2. Live Phone Status — 2 Side-by-Side Compact Cards
             item {
                 SectionHeader(title = s.phoneStatusTitle)
                 Spacer(modifier = Modifier.height(8.dp))
@@ -243,7 +264,7 @@ fun HomeScreen(
                 }
             }
 
-            // 3. Mood & Status Pills (matching Image 2)
+            // 3. Mood & Status Pills
             item {
                 SectionHeader(
                     title = s.myMoodTitle,
@@ -314,11 +335,32 @@ fun HomeScreen(
                 }
             }
 
-            // 4. Quick Love Pings — Compact 3×2 Grid (matching Image 2!)
+            // 4. Quick Love Pings — with `+` button at the far left (RTL) or far right (LTR)
             item {
                 SectionHeader(
                     title = s.quickPingsTitle,
-                    subtitle = if (isPaired) s.quickPingsSubtitle else s.notPairedTitle
+                    subtitle = if (isPaired) s.quickPingsSubtitle else s.notPairedTitle,
+                    trailing = {
+                        // In RTL (Arabic), `trailing` sits at the FAR LEFT.
+                        // In LTR (English / Indonesian), `trailing` sits at the FAR RIGHT.
+                        Surface(
+                            shape = CircleShape,
+                            color = RosePrimary,
+                            shadowElevation = 2.dp,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clickable { showAddPingDialog = true }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = s.addCustomPingTitle,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 if (!isPaired) {
@@ -343,7 +385,8 @@ fun HomeScreen(
                     }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PingType.entries.chunked(3).forEach { rowItems ->
+                        // Built-in pings (9 items = clean 3×3 grid!)
+                        builtInPings.chunked(3).forEach { rowItems ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -359,18 +402,18 @@ fun HomeScreen(
                                         border = BorderStroke(1.dp, RoseBorder)
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 8.dp),
+                                            modifier = Modifier.padding(horizontal = 6.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.Center
                                         ) {
-                                            Text(text = pingType.emoji, fontSize = 15.sp)
+                                            Text(text = pingType.emoji, fontSize = 14.sp)
                                             Spacer(modifier = Modifier.width(4.dp))
                                             Text(
                                                 text = s.pingLabel(pingType),
                                                 style = MaterialTheme.typography.labelMedium.copy(
                                                     color = InkPrimary,
                                                     fontWeight = FontWeight.SemiBold,
-                                                    fontSize = 11.sp
+                                                    fontSize = 10.5.sp
                                                 ),
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
@@ -378,9 +421,68 @@ fun HomeScreen(
                                         }
                                     }
                                 }
+                                repeat(3 - rowItems.size) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+
+                        // Custom user-added quick pings
+                        if (state.customPings.isNotEmpty()) {
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                state.customPings.forEach { custom ->
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = PureCard,
+                                        border = BorderStroke(1.dp, RosePrimary.copy(alpha = 0.45f)),
+                                        modifier = Modifier.combinedClickable(
+                                            onClick = { onSendCustomPing(custom) },
+                                            onLongClick = { onDeleteCustomPing(custom.id) }
+                                        )
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(text = custom.emoji, fontSize = 14.sp)
+                                            Spacer(modifier = Modifier.width(5.dp))
+                                            Text(
+                                                text = custom.label,
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    color = InkPrimary,
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
+                                                maxLines = 1
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = s.deleteDesc,
+                                                tint = InkSecondary,
+                                                modifier = Modifier
+                                                    .size(15.dp)
+                                                    .clickable { onDeleteCustomPing(custom.id) }
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
+                }
+            }
+
+            // 5. Recent Activity Feed — Localized to THIS phone's language with small accurate timestamp!
+            if (state.pings.isNotEmpty()) {
+                item {
+                    SectionHeader(title = s.recentActivityTitle)
+                }
+                items(state.pings.take(6), key = { it.id }) { ping ->
+                    RecentPingCard(ping = ping, myUserId = state.myStatus.userId)
                 }
             }
 
@@ -431,6 +533,180 @@ fun HomeScreen(
             }
         )
     }
+
+    if (showAddPingDialog) {
+        AddCustomPingDialog(
+            isPaired = isPaired,
+            onDismiss = { showAddPingDialog = false },
+            onSave = { label, body, emoji, sendNow ->
+                onAddCustomPing(label, body, emoji, sendNow)
+                showAddPingDialog = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun RecentPingCard(ping: PingMessage, myUserId: String) {
+    val s = LocalAppStrings.current
+    val isFromMe = ping.fromUserId == myUserId
+    val senderDisplay = if (isFromMe) s.youTag.removePrefix("(").removeSuffix(")") else ping.fromName.ifBlank { s.appName }
+
+    // Render in THIS device's current language!
+    val localizedTitle = if (ping.type == PingType.CUSTOM) {
+        ping.title
+    } else {
+        "$senderDisplay • ${s.pingLabel(ping.type)}"
+    }
+    val localizedBody = if (ping.type == PingType.CUSTOM) {
+        ping.body
+    } else {
+        s.pingBody(ping.type)
+    }
+
+    NabdaCard {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(BlushTint),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(text = ping.emoji.ifBlank { ping.type.emoji }, fontSize = 17.sp)
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = localizedTitle,
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    // Small font relative timestamp (قبل 5 دقائق / قبل 20 ساعة / أمس / قبل أمس / التاريخ)
+                    Text(
+                        text = TimeUtils.formatRelative(ping.timestamp, s.lang),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 10.sp,
+                            color = InkSecondary
+                        )
+                    )
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = localizedBody,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.5.sp),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AddCustomPingDialog(
+    isPaired: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (label: String, body: String, emoji: String, sendNow: Boolean) -> Unit
+) {
+    val s = LocalAppStrings.current
+    var label by remember { mutableStateOf("") }
+    var body by remember { mutableStateOf("") }
+    var selectedEmoji by remember { mutableStateOf("💌") }
+    val emojis = listOf("💌", "✨", "🥺", "😘", "🔥", "☕", "🍫", "🤲", "😡", "🏃")
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = PureCard,
+        title = { Text(s.addCustomPingTitle, style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = label,
+                    onValueChange = { if (it.length <= 40) label = it },
+                    label = { Text(s.customPingTitleField) },
+                    placeholder = { Text(s.customPingTitleHint) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = body,
+                    onValueChange = { if (it.length <= 200) body = it },
+                    label = { Text(s.customPingBodyField) },
+                    placeholder = { Text(s.customPingBodyHint) },
+                    maxLines = 3,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(s.customPingEmojiLabel, style = MaterialTheme.typography.labelMedium)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    emojis.forEach { em ->
+                        val active = selectedEmoji == em
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(if (active) BlushTint else BlushBackground)
+                                .border(
+                                    width = if (active) 1.5.dp else 1.dp,
+                                    color = if (active) RosePrimary else RoseBorder,
+                                    shape = CircleShape
+                                )
+                                .clickable { selectedEmoji = em },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(text = em, fontSize = 18.sp)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (isPaired) {
+                    OutlinedButton(
+                        enabled = label.isNotBlank(),
+                        onClick = { onSave(label, body, selectedEmoji, true) },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, RosePrimary)
+                    ) {
+                        Text(s.sendNowCustomPingBtn, color = RosePrimary, fontSize = 12.sp)
+                    }
+                }
+                Button(
+                    enabled = label.isNotBlank(),
+                    onClick = { onSave(label, body, selectedEmoji, false) },
+                    colors = ButtonDefaults.buttonColors(containerColor = RosePrimary),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(s.saveCustomPingBtn, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(s.cancelBtn, color = InkSecondary)
+            }
+        }
+    )
 }
 
 @Composable

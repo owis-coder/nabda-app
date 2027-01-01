@@ -24,11 +24,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.SettingsSuggest
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -72,10 +74,13 @@ import com.nabda.couples.ui.theme.InkPrimary
 import com.nabda.couples.ui.theme.InkSecondary
 import com.nabda.couples.ui.theme.OfflineCoral
 import com.nabda.couples.ui.theme.OfflineCoralSoft
+import com.nabda.couples.ui.theme.OnlineGreen
+import com.nabda.couples.ui.theme.OnlineGreenSoft
 import com.nabda.couples.ui.theme.PureCard
 import com.nabda.couples.ui.theme.RoseBorder
 import com.nabda.couples.ui.theme.RosePrimary
 import com.nabda.couples.ui.theme.RosePrimaryDark
+import com.nabda.couples.util.BackgroundPowerHelper
 import com.nabda.couples.util.InAppUpdater
 import com.nabda.couples.util.TimeUtils
 import java.util.Calendar
@@ -271,14 +276,15 @@ fun SettingsScreen(
                 }
             }
 
-            // 3. Location & Background Sync Card (Image 6)
+            // 3. Location, Unrestricted Battery & Background Run Card (All phones + Huawei Nova 3i)
             item {
+                val isUnrestricted = BackgroundPowerHelper.isIgnoringBatteryOptimizations(context)
                 Text(text = s.locBatterySectionTitle, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                 Spacer(modifier = Modifier.height(6.dp))
                 NabdaCard {
                     Column(
                         modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -297,6 +303,83 @@ fun SettingsScreen(
                                     checkedTrackColor = RosePrimary
                                 )
                             )
+                        }
+
+                        HorizontalDivider(color = RoseBorder, thickness = 0.8.dp)
+
+                        // Unrestricted Battery & Huawei / OEM Background App Launch Controls
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isUnrestricted) OnlineGreenSoft else OfflineCoralSoft,
+                            border = BorderStroke(
+                                1.dp,
+                                (if (isUnrestricted) OnlineGreen else OfflineCoral).copy(alpha = 0.3f)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { BackgroundPowerHelper.requestUnrestrictedBattery(context) }
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.BatterySaver,
+                                        contentDescription = null,
+                                        tint = if (isUnrestricted) OnlineGreen else OfflineCoral,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = s.bgCardTitle,
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontSize = 13.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = InkPrimary
+                                            )
+                                        )
+                                        Text(
+                                            text = if (isUnrestricted) s.bgCardSubtitleActive else s.bgCardSubtitleRestricted,
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                color = if (isUnrestricted) OnlineGreen else OfflineCoral
+                                            )
+                                        )
+                                    }
+                                }
+
+                                Text(
+                                    text = s.bgHuaweiGuideText,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontSize = 11.sp,
+                                        color = InkSecondary
+                                    )
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(
+                                        onClick = { BackgroundPowerHelper.requestUnrestrictedBattery(context) },
+                                        colors = ButtonDefaults.buttonColors(containerColor = RosePrimary),
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(s.bgAllowUnrestrictedBtn, fontSize = 11.sp, color = Color.White, maxLines = 1)
+                                    }
+                                    Button(
+                                        onClick = { BackgroundPowerHelper.openOemBackgroundSettings(context) },
+                                        colors = ButtonDefaults.buttonColors(containerColor = RosePrimaryDark),
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Rounded.SettingsSuggest, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color.White)
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(s.bgOpenHuaweiAutoStartBtn, fontSize = 11.sp, color = Color.White, maxLines = 1)
+                                    }
+                                }
+                            }
                         }
                     }
                 }

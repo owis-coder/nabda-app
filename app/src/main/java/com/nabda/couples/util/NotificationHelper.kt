@@ -14,6 +14,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.nabda.couples.MainActivity
 import com.nabda.couples.R
+import com.nabda.couples.data.model.AppLanguage
 import com.nabda.couples.receiver.ReminderReceiver
 
 object NotificationHelper {
@@ -21,8 +22,10 @@ object NotificationHelper {
     const val CHANNEL_LOVE = "love_pings_channel"
     const val CHANNEL_LOCATION = "location_channel"
     const val CHANNEL_STATUS = "status_channel"
+    const val CHANNEL_BG_SYNC = "bg_sync_channel"
 
     const val LOCATION_SERVICE_NOTIFICATION_ID = 4100
+    const val BACKGROUND_SYNC_NOTIFICATION_ID = 4101
 
     fun createChannels(context: Context) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -56,6 +59,15 @@ object NotificationHelper {
             setShowBadge(false)
         }
 
+        val bgSyncChannel = NotificationChannel(
+            CHANNEL_BG_SYNC,
+            "المزامنة الفورية في الخلفية",
+            NotificationManager.IMPORTANCE_MIN
+        ).apply {
+            description = "يحافظ على اتصال نبضة في الخلفية دون إزعاج"
+            setShowBadge(false)
+        }
+
         val statusChannel = NotificationChannel(
             CHANNEL_STATUS,
             context.getString(R.string.channel_status_name),
@@ -65,7 +77,7 @@ object NotificationHelper {
         }
 
         manager.createNotificationChannels(
-            listOf(remindersChannel, loveChannel, locationChannel, statusChannel)
+            listOf(remindersChannel, loveChannel, locationChannel, bgSyncChannel, statusChannel)
         )
     }
 
@@ -96,9 +108,26 @@ object NotificationHelper {
         context: Context,
         reminderId: String,
         title: String,
-        message: String
+        message: String,
+        lang: AppLanguage = AppLanguage.AR_GULF
     ) {
         if (!canPostNotifications(context)) return
+
+        val snoozeLabel = when (lang) {
+            AppLanguage.EN -> "Snooze 10m"
+            AppLanguage.ID -> "Tunda 10m"
+            else -> "غفوة 10 د"
+        }
+        val doneLabel = when (lang) {
+            AppLanguage.EN -> "Done ✓"
+            AppLanguage.ID -> "Selesai ✓"
+            else -> "تم ✓"
+        }
+        val fallbackBody = when (lang) {
+            AppLanguage.EN -> "It's time for your reminder now"
+            AppLanguage.ID -> "Waktunya pengingat kamu sekarang"
+            else -> "حان وقت التذكير الآن"
+        }
 
         val snoozeIntent = Intent(context, ReminderReceiver::class.java).apply {
             action = ReminderReceiver.ACTION_SNOOZE_REMINDER
@@ -127,29 +156,47 @@ object NotificationHelper {
         val notification = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_launcher_nabda)
             .setContentTitle("⏰ $title")
-            .setContentText(message.ifBlank { "حان وقت التذكير الآن" })
-            .setStyle(NotificationCompat.BigTextStyle().bigText(message.ifBlank { "حان وقت التذكير الآن" }))
+            .setContentText(message.ifBlank { fallbackBody })
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message.ifBlank { fallbackBody }))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(openAppPendingIntent(context))
-            .addAction(0, "غفوة 10 د", snoozePending)
-            .addAction(0, "تم ✓", donePending)
+            .addAction(0, snoozeLabel, snoozePending)
+            .addAction(0, doneLabel, donePending)
             .build()
 
         NotificationManagerCompat.from(context).notify(reminderId.hashCode(), notification)
     }
 
+    /**
+     * Displays a partner ping notification localized in the RECEIVER's phone language,
+     * showing the exact small timestamp subtitle (`قبل 5 دقائق`, `قبل 20 ساعة`, `أمس`, `قبل أمس`, or date)
+     * and sets `setWhen(sentAtMs)` so delayed notifications NEVER claim "Now" falsely!
+     */
     fun showLovePingNotification(
         context: Context,
         title: String,
         body: String,
-        notificationId: Int = (System.currentTimeMillis() and 0x7FFFFFFF).toInt()
+        sentAtMs: Long = System.currentTimeMillis(),
+        lang: AppLanguage = AppLanguage.AR_GULF,
+        notificationId: Int = ((sentAtMs xor title.hashCode().toLong()) and 0x7FFFFFFF).toInt()
     ) {
         if (!canPostNotifications(context)) return
+        val timeText = TimeUtils.formatRelative(sentAtMs, lang)
+        val expandedText = "$body\n🕒 $timeText"
+
         val notification = NotificationCompat.Builder(context, CHANNEL_LOVE)
             .setSmallIcon(R.drawable.ic_launcher_nabda)
             .setContentTitle(title)
             .setContentText(body)
+            .setSubText(timeText)
+            .setWhen(sentAtMs)
+            .setShowWhen(true)
+            .setStyle(
+                NotificationCompat.BigTextStyle()
+                    .bigText(expandedText)
+                    .setSummaryText(timeText)
+            )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(openAppPendingIntent(context))
@@ -181,6 +228,18 @@ object NotificationHelper {
             .setContentText(subtitle)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setContentIntent(openAppPendingIntent(context))
+            .build()
+    }
+
+    fun buildBackgroundSyncNotification(context: Context, title: String, subtitle: String): Notification {
+        return NotificationCompat.Builder(context, CHANNEL_BG_SYNC)
+            .setSmallIcon(R.drawable.ic_launcher_nabda)
+            .setContentTitle(title)
+            .setContentText(subtitle)
+            .setOngoing(true)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setSilent(true)
             .setContentIntent(openAppPendingIntent(context))
             .build()
     }

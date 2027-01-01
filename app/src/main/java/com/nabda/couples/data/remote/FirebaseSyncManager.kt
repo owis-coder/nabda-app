@@ -144,6 +144,7 @@ class FirebaseSyncManager(private val context: Context) {
     fun startListening(
         coupleId: String,
         myUid: String,
+        lastDeliveredPingTimestamp: Long,
         onCoupleStartDate: (Long) -> Unit,
         onPartnerStatus: (PartnerStatus?) -> Unit,
         onPingsUpdated: (List<PingMessage>, List<PingMessage>) -> Unit,
@@ -154,6 +155,12 @@ class FirebaseSyncManager(private val context: Context) {
         val firestore = db ?: return
         val seenPingIds = mutableSetOf<String>()
         var isFirstPingLoad = true
+        val baselineTs = if (lastDeliveredPingTimestamp > 0L) {
+            lastDeliveredPingTimestamp
+        } else {
+            // If never tracked before, catch up missed partner pings from the last 72 hours
+            System.currentTimeMillis() - (72L * 3600_000L)
+        }
 
         // 0. Couple metadata (relationshipStartDate real-time sync)
         val coupleReg = firestore.collection("couples").document(coupleId)
@@ -228,11 +235,13 @@ class FirebaseSyncManager(private val context: Context) {
                 val newIncoming = if (isFirstPingLoad) {
                     isFirstPingLoad = false
                     seenPingIds.addAll(allPings.map { it.id })
-                    emptyList()
+                    // Deliver missed pings sent while the app was closed/offline (with their REAL past timestamp!)
+                    allPings.filter { it.fromUserId != myUid && it.timestamp > baselineTs }
+                        .sortedBy { it.timestamp }
                 } else {
-                    allPings.filter { it.id !in seenPingIds && it.fromUserId != myUid }.also {
-                        seenPingIds.addAll(allPings.map { p -> p.id })
-                    }
+                    allPings.filter { it.id !in seenPingIds && it.fromUserId != myUid }
+                        .sortedBy { it.timestamp }
+                        .also { seenPingIds.addAll(allPings.map { p -> p.id }) }
                 }
                 onPingsUpdated(allPings, newIncoming)
             }

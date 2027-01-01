@@ -2,6 +2,7 @@ package com.nabda.couples.util
 
 import com.nabda.couples.data.model.AppLanguage
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.atan2
@@ -25,31 +26,87 @@ object TimeUtils {
         return SimpleDateFormat("d MMMM yyyy", localeFor(lang)).format(Date(timestamp))
     }
 
+    fun formatShortDate(timestamp: Long, lang: AppLanguage = AppLanguage.AR_GULF): String {
+        return SimpleDateFormat("d MMM yyyy", localeFor(lang)).format(Date(timestamp))
+    }
+
+    /**
+     * Exact human-friendly timestamp requested for notifications & ping cards:
+     * - < 1 min: الآن / Just now / Barusan
+     * - < 60 min: قبل 5 دقائق / 5 min ago / 5 menit lalu
+     * - < 24 hours: قبل 20 ساعة / 20 hours ago / 20 jam lalu
+     * - Yesterday (exceeded 24h or previous day): أمس / Yesterday / Kemarin
+     * - Day before yesterday: قبل أمس / 2 days ago / Kemarin lusa
+     * - Older: Full date (e.g. 28 ديسمبر 2026)
+     */
     fun formatRelative(timestamp: Long, lang: AppLanguage = AppLanguage.AR_GULF): String {
-        val diffMs = (System.currentTimeMillis() - timestamp).coerceAtLeast(0L)
+        val nowMs = System.currentTimeMillis()
+        val diffMs = (nowMs - timestamp).coerceAtLeast(0L)
         val minutes = diffMs / 60_000L
         val hours = minutes / 60L
-        val days = hours / 24L
-        return when (lang) {
-            AppLanguage.EN -> when {
-                minutes < 1 -> "Just now"
-                minutes < 60 -> "${minutes}m ago"
-                hours < 24 -> "${hours}h ago"
-                else -> "${days}d ago"
-            }
-            AppLanguage.ID -> when {
-                minutes < 1 -> "Barusan"
-                minutes < 60 -> "$minutes mnt lalu"
-                hours < 24 -> "$hours jam lalu"
-                else -> "$days hari lalu"
-            }
-            else -> when {
-                minutes < 1 -> "الآن"
-                minutes < 60 -> "منذ $minutes د"
-                hours < 24 -> "منذ $hours س"
-                else -> "منذ $days يوم"
+
+        if (minutes < 1) {
+            return when (lang) {
+                AppLanguage.EN -> "Just now"
+                AppLanguage.ID -> "Barusan"
+                AppLanguage.AR_EGYPT -> "دلوقتي"
+                AppLanguage.AR_LEVANT -> "هلق"
+                else -> "الآن"
             }
         }
+        if (minutes < 60) {
+            return when (lang) {
+                AppLanguage.EN -> "$minutes min ago"
+                AppLanguage.ID -> "$minutes menit lalu"
+                else -> if (minutes == 1L) "قبل دقيقة" else if (minutes == 2L) "قبل دقيقتين" else if (minutes in 3..10) "قبل $minutes دقائق" else "قبل $minutes دقيقة"
+            }
+        }
+        if (hours < 24) {
+            return when (lang) {
+                AppLanguage.EN -> if (hours == 1L) "1 hour ago" else "$hours hours ago"
+                AppLanguage.ID -> "$hours jam lalu"
+                else -> if (hours == 1L) "قبل ساعة" else if (hours == 2L) "قبل ساعتين" else if (hours in 3..10) "قبل $hours ساعات" else "قبل $hours ساعة"
+            }
+        }
+
+        // Check calendar day difference for >= 24h
+        val calNow = Calendar.getInstance().apply {
+            timeInMillis = nowMs
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val calTarget = Calendar.getInstance().apply {
+            timeInMillis = timestamp
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val dayDiff = ((calNow.timeInMillis - calTarget.timeInMillis) / (24L * 3600_000L)).coerceAtLeast(1L)
+
+        return when (dayDiff) {
+            1L -> when (lang) {
+                AppLanguage.EN -> "Yesterday • ${formatTimeOnly(timestamp, lang)}"
+                AppLanguage.ID -> "Kemarin • ${formatTimeOnly(timestamp, lang)}"
+                AppLanguage.AR_EGYPT -> "إمبارح • ${formatTimeOnly(timestamp, lang)}"
+                AppLanguage.AR_LEVANT -> "مبارح • ${formatTimeOnly(timestamp, lang)}"
+                else -> "أمس • ${formatTimeOnly(timestamp, lang)}"
+            }
+            2L -> when (lang) {
+                AppLanguage.EN -> "2 days ago • ${formatTimeOnly(timestamp, lang)}"
+                AppLanguage.ID -> "Kemarin lusa • ${formatTimeOnly(timestamp, lang)}"
+                AppLanguage.AR_EGYPT -> "أول إمبارح • ${formatTimeOnly(timestamp, lang)}"
+                AppLanguage.AR_LEVANT -> "أول مبارح • ${formatTimeOnly(timestamp, lang)}"
+                else -> "قبل أمس • ${formatTimeOnly(timestamp, lang)}"
+            }
+            else -> "${formatShortDate(timestamp, lang)} • ${formatTimeOnly(timestamp, lang)}"
+        }
+    }
+
+    fun formatTimeOnly(timestamp: Long, lang: AppLanguage = AppLanguage.AR_GULF): String {
+        return SimpleDateFormat("hh:mm a", localeFor(lang)).format(Date(timestamp))
     }
 
     fun formatCountdown(futureTimestamp: Long, lang: AppLanguage = AppLanguage.AR_GULF): String {

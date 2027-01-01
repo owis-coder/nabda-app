@@ -51,11 +51,22 @@ enum class MoodOption(val id: String, val emoji: String) {
 enum class PingType(val emoji: String) {
     MISS_YOU("❤️"),
     LOVE_YOU("💕"),
+    HATE_YOU("😤"),
+    EAT_FOOD("🍽️"),
+    REMEMBER_ALLAH("📿"),
     ARRIVED("📍"),
     CALL_ME("📞"),
     DRINK_WATER("💧"),
-    GOOD_NIGHT("🌙")
+    GOOD_NIGHT("🌙"),
+    CUSTOM("✨")
 }
+
+data class CustomQuickPing(
+    val id: String = UUID.randomUUID().toString(),
+    val label: String = "",
+    val body: String = "",
+    val emoji: String = "💌"
+)
 
 data class PartnerStatus(
     val userId: String = "",
@@ -138,7 +149,9 @@ data class CoupleProfile(
     val myUserId: String = "me",
     val partnerUserId: String = "",
     val locationIntervalMinutes: Int = 5,
-    val lowBatteryAlertThreshold: Int = 20
+    val lowBatteryAlertThreshold: Int = 20,
+    val lastDeliveredPingTimestamp: Long = 0L,
+    val backgroundPromptDismissed: Boolean = false
 )
 
 data class AppState(
@@ -146,6 +159,7 @@ data class AppState(
     val myStatus: PartnerStatus = PartnerStatus(userId = "me"),
     val partnerStatus: PartnerStatus? = null,
     val reminders: List<ReminderItem> = emptyList(),
+    val customPings: List<CustomQuickPing> = emptyList(),
     val pings: List<PingMessage> = emptyList(),
     val notes: List<SharedNote> = emptyList(),
     val locationHistory: List<LocationEntry> = emptyList(),

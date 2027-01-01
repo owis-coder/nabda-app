@@ -17,5 +17,7 @@ app/google-services.json
 .idea/
 *.iml
 
-# Temporary APKs at root (releases go in GitHub Releases)
+# Temporary APKs & unrelated design PSDs at root (releases go in GitHub Releases)
 *.apk
+*.psd
+الرفع/

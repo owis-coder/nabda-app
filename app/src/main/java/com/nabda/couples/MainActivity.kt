@@ -10,28 +10,37 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
@@ -50,11 +59,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -68,6 +80,7 @@ import com.nabda.couples.data.i18n.LocalAppStrings
 import com.nabda.couples.data.i18n.StringsCatalog
 import com.nabda.couples.data.model.AppLanguage
 import com.nabda.couples.data.model.PingType
+import com.nabda.couples.service.BackgroundSyncService
 import com.nabda.couples.ui.NabdaViewModel
 import com.nabda.couples.ui.screens.HomeScreen
 import com.nabda.couples.ui.screens.MapScreen
@@ -80,9 +93,11 @@ import com.nabda.couples.ui.theme.PlumBackground
 import com.nabda.couples.ui.theme.PlumCardElevated
 import com.nabda.couples.ui.theme.PlumSurface
 import com.nabda.couples.ui.theme.RosePrimary
+import com.nabda.couples.ui.theme.RosePrimaryDark
 import com.nabda.couples.ui.theme.TextPrimary
 import com.nabda.couples.ui.theme.TextSecondary
 import com.nabda.couples.util.AppUpdateInfo
+import com.nabda.couples.util.BackgroundPowerHelper
 import com.nabda.couples.util.InAppUpdater
 import kotlinx.coroutines.launch
 
@@ -126,8 +141,10 @@ fun NabdaApp(vm: NabdaViewModel = viewModel()) {
     val strings = remember(currentLang) { StringsCatalog.forLanguage(currentLang) }
     val layoutDirection = if (currentLang.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
 
-    // Check & re-request ANY missing runtime permissions EVERY time the app opens/resumes!
+    // Check & re-request ANY missing runtime permissions + check unrestricted battery on resume!
     val lifecycleOwner = LocalLifecycleOwner.current
+    var showBatteryDialog by remember { mutableStateOf(false) }
+
     val permissionsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { }
@@ -150,11 +167,19 @@ fun NabdaApp(vm: NabdaViewModel = viewModel()) {
         }
     }
 
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, state.profile.isOnboarded) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 vm.refreshMyStatus()
                 requestMissingPermissions()
+                if (state.profile.isPairedWithCloud) {
+                    BackgroundSyncService.start(context)
+                }
+                if (state.profile.isOnboarded &&
+                    !BackgroundPowerHelper.isIgnoringBatteryOptimizations(context)
+                ) {
+                    showBatteryDialog = true
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -168,7 +193,7 @@ fun NabdaApp(vm: NabdaViewModel = viewModel()) {
         }
     }
 
-    // Automatic In-App Update Check (GitHub Releases — downloads & installs directly inside app)
+    // Automatic In-App Update Check (fetches dynamic release notes from GitHub Releases, including beta pre-releases!)
     val updateScope = rememberCoroutineScope()
     var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
     var isDownloadingUpdate by remember { mutableStateOf(false) }
@@ -176,7 +201,7 @@ fun NabdaApp(vm: NabdaViewModel = viewModel()) {
     var updateError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
-        val info = InAppUpdater.checkForUpdate()
+        val info = InAppUpdater.checkForUpdate(includePrereleases = true)
         if (info != null) {
             availableUpdate = info
         }
@@ -186,30 +211,24 @@ fun NabdaApp(vm: NabdaViewModel = viewModel()) {
         LocalAppStrings provides strings,
         LocalLayoutDirection provides layoutDirection
     ) {
+        // 1. Dynamic Update Dialog (supports BOTH In-App Update AND Download from GitHub!)
         availableUpdate?.let { update ->
+            val dynamicMessage = update.localizedNotes(currentLang, strings.updateDefaultMessage)
             AlertDialog(
                 onDismissRequest = { if (!isDownloadingUpdate) availableUpdate = null },
                 containerColor = PlumSurface,
                 title = {
                     Text(
-                        text = when (currentLang) {
-                            AppLanguage.EN -> "Update Available (v${update.versionName})"
-                            AppLanguage.ID -> "Update Baru (v${update.versionName})"
-                            else -> "يتوفر تحديث جديد (v${update.versionName})"
-                        }
+                        text = strings.updateDialogTitle(update.versionName),
+                        style = MaterialTheme.typography.titleLarge
                     )
                 },
                 text = {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            text = update.releaseNotes.ifBlank {
-                                when (currentLang) {
-                                    AppLanguage.EN -> "A newer version is ready to download and install right inside the app."
-                                    AppLanguage.ID -> "Versi terbaru siap diunduh dan dipasang langsung dari aplikasi."
-                                    else -> "نسخة أحدث جاهزة للتحميل والتثبيت مباشرة من داخل التطبيق."
-                                }
-                            },
-                            color = TextSecondary
+                            text = dynamicMessage,
+                            color = TextPrimary,
+                            style = MaterialTheme.typography.bodyLarge
                         )
                         if (isDownloadingUpdate) {
                             Spacer(modifier = Modifier.height(14.dp))
@@ -221,70 +240,143 @@ fun NabdaApp(vm: NabdaViewModel = viewModel()) {
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = "${(updateProgress * 100).toInt()}%",
-                                color = RosePrimary
+                                color = RosePrimary,
+                                fontWeight = FontWeight.Bold
                             )
                         }
                         if (updateError != null) {
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(text = updateError!!, color = RosePrimary)
                         }
-                    }
-                },
-                confirmButton = {
-                    Button(
-                        enabled = !isDownloadingUpdate,
-                        onClick = {
-                            isDownloadingUpdate = true
-                            updateError = null
-                            updateProgress = 0f
-                            updateScope.launch {
-                                val file = InAppUpdater.downloadApk(context, update) { p ->
-                                    updateProgress = p
-                                }
-                                isDownloadingUpdate = false
-                                if (file != null) {
-                                    val started = InAppUpdater.installApk(context, file)
-                                    if (started) {
-                                        availableUpdate = null
-                                    } else {
-                                        updateError = when (currentLang) {
-                                            AppLanguage.EN -> "Allow app installs, then tap Update again."
-                                            AppLanguage.ID -> "Izinkan instalasi lalu tap Update lagi."
-                                            else -> "اسمح بالتثبيت من هذا التطبيق ثم اضغط تحديث مجدداً."
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        // Option A: Direct In-App Download & Install
+                        Button(
+                            enabled = !isDownloadingUpdate,
+                            onClick = {
+                                isDownloadingUpdate = true
+                                updateError = null
+                                updateProgress = 0f
+                                updateScope.launch {
+                                    val file = InAppUpdater.downloadApk(context, update) { p ->
+                                        updateProgress = p
+                                    }
+                                    isDownloadingUpdate = false
+                                    if (file != null) {
+                                        val started = InAppUpdater.installApk(context, file)
+                                        if (started) {
+                                            availableUpdate = null
+                                        } else {
+                                            updateError = strings.updateAllowInstallError
                                         }
-                                    }
-                                } else {
-                                    updateError = when (currentLang) {
-                                        AppLanguage.EN -> "Download failed. Check your connection."
-                                        AppLanguage.ID -> "Gagal mengunduh. Cek koneksi kamu."
-                                        else -> "تعذر التحميل. تأكد من اتصال الإنترنت."
+                                    } else {
+                                        updateError = strings.updateDownloadFailedError
                                     }
                                 }
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = RosePrimary)
-                    ) {
-                        Text(
-                            text = if (isDownloadingUpdate) {
-                                when (currentLang) {
-                                    AppLanguage.EN -> "Downloading..."
-                                    AppLanguage.ID -> "Mengunduh..."
-                                    else -> "جاري التحميل..."
-                                }
-                            } else {
-                                when (currentLang) {
-                                    AppLanguage.EN -> "Update Now"
-                                    AppLanguage.ID -> "Update Sekarang"
-                                    else -> "تحديث الآن"
-                                }
-                            }
-                        )
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = RosePrimary),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().height(46.dp)
+                        ) {
+                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color.White)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isDownloadingUpdate) strings.updateDownloadingLabel else strings.updateInAppBtn,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        // Option B: Download directly from GitHub
+                        OutlinedButton(
+                            enabled = !isDownloadingUpdate,
+                            onClick = { InAppUpdater.openGitHubDownload(context, update) },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, RosePrimary),
+                            modifier = Modifier.fillMaxWidth().height(44.dp)
+                        ) {
+                            Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp), tint = RosePrimary)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = strings.updateDownloadGithubBtn,
+                                color = RosePrimaryDark,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                 },
+                confirmButton = {},
                 dismissButton = {
                     if (!isDownloadingUpdate) {
                         TextButton(onClick = { availableUpdate = null }) {
-                            Text(strings.cancelBtn)
+                            Text(strings.cancelBtn, color = TextSecondary)
+                        }
+                    }
+                }
+            )
+        }
+
+        // 2. Background & Unrestricted Battery Dialog (All phones + Huawei Nova 3i App Launch)
+        if (showBatteryDialog && availableUpdate == null && state.profile.isOnboarded) {
+            AlertDialog(
+                onDismissRequest = { showBatteryDialog = false },
+                containerColor = PlumSurface,
+                title = {
+                    Text(
+                        text = strings.bgPermissionDialogTitle,
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = strings.bgPermissionDialogBody,
+                            color = TextPrimary,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Text(
+                            text = strings.bgHuaweiGuideText,
+                            color = RosePrimaryDark,
+                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.5.sp)
+                        )
+                    }
+                },
+                confirmButton = {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                showBatteryDialog = false
+                                BackgroundPowerHelper.requestUnrestrictedBattery(context)
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = RosePrimary),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(strings.bgAllowUnrestrictedBtn, color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    showBatteryDialog = false
+                                    BackgroundPowerHelper.openOemBackgroundSettings(context)
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, RosePrimary)
+                            ) {
+                                Text(strings.bgOpenHuaweiAutoStartBtn, color = RosePrimaryDark, fontSize = 12.sp)
+                            }
+                            TextButton(onClick = { showBatteryDialog = false }) {
+                                Text(strings.bgLaterBtn, color = TextSecondary)
+                            }
                         }
                     }
                 }
@@ -367,9 +459,12 @@ fun NabdaApp(vm: NabdaViewModel = viewModel()) {
                     composable(NabdaTab.Home.route) {
                         HomeScreen(
                             state = state,
-                            onRefreshStatus = vm::refreshMyStatus,
+                            onRefreshStatus = vm::refreshMyStatusWithToast,
                             onSelectMood = vm::setMyMood,
                             onSendPing = { vm.sendPing(it) },
+                            onSendCustomPing = vm::sendCustomPing,
+                            onAddCustomPing = vm::addCustomQuickPing,
+                            onDeleteCustomPing = vm::deleteCustomQuickPing,
                             onOpenMap = { navController.navigate(NabdaTab.Map.route) },
                             onOpenReminders = { navController.navigate(NabdaTab.Reminders.route) },
                             onOpenSettings = { navController.navigate(NabdaTab.Settings.route) }
@@ -413,17 +508,11 @@ fun NabdaApp(vm: NabdaViewModel = viewModel()) {
                             onPairWithCloud = vm::pairWithCloud,
                             onCheckForUpdates = {
                                 updateScope.launch {
-                                    val info = InAppUpdater.checkForUpdate()
+                                    val info = InAppUpdater.checkForUpdate(includePrereleases = true)
                                     if (info != null) {
                                         availableUpdate = info
                                     } else {
-                                        vm.showToast(
-                                            when (currentLang) {
-                                                AppLanguage.EN -> "You're on the latest version!"
-                                                AppLanguage.ID -> "Sudah versi terbaru!"
-                                                else -> "أنت على أحدث إصدار!"
-                                            }
-                                        )
+                                        vm.showToast(strings.upToDateToast)
                                     }
                                 }
                             },
